@@ -7,7 +7,6 @@ import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
 import { DeleteRunButton } from './DeleteRunButton'
 import { BankPageHeader } from '@/components/banking/page-header'
-import { SubsystemNav } from '@/components/banking/subsystem-nav'
 
 export default async function WorkflowRunsPage() {
     const payload = await getPayload({ config })
@@ -24,7 +23,7 @@ export default async function WorkflowRunsPage() {
     const inFlight = runs.filter((r) => r.status === 'PENDING' || r.status === 'RUNNING' || r.status === 'WAITING_APPROVAL').length
 
     return (
-        <div className="p-4 sm:p-8 max-w-7xl mx-auto flex flex-col gap-6">
+        <div className="w-full min-w-0 p-4 sm:p-8 max-w-7xl mx-auto space-y-6">
             <BankPageHeader
                 badge="Automation Telemetry"
                 livePill={`${runs.length} Executions`}
@@ -33,7 +32,6 @@ export default async function WorkflowRunsPage() {
                 subtitle="Inspect phase-by-phase execution logs, resolved payload inputs, API outputs, and approval gates."
             />
 
-            <SubsystemNav group="automation" />
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {[

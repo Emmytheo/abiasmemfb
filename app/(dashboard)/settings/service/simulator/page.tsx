@@ -3,7 +3,6 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { SimulatorClient } from './SimulatorClient'
 import { BankPageHeader } from '@/components/banking/page-header'
-import { SubsystemNav } from '@/components/banking/subsystem-nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +35,6 @@ export default async function ServiceSimulatorPage() {
                     subtitle="Test dynamic service schemas, validation endpoints, and workflow-backed bill & transfer executions before publishing to clients."
                 />
 
-                <SubsystemNav group="factory" />
 
                 <div className="bg-card border border-border/80 rounded-2xl shadow-sm p-6 overflow-hidden">
                     <SimulatorClient availableServices={payloadServices} />

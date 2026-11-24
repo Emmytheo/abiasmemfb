@@ -6,7 +6,6 @@ import { Info, Clock, CheckCircle2, ArrowRight } from 'lucide-react'
 import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
 import { BankPageHeader } from '@/components/banking/page-header'
-import { SubsystemNav } from '@/components/banking/subsystem-nav'
 
 export default async function ScheduledJobsPage() {
     const payload = await getPayload({ config })
@@ -20,7 +19,7 @@ export default async function ScheduledJobsPage() {
     const jobs = jobsRes.docs as any[]
 
     return (
-        <div className="p-4 sm:p-8 max-w-7xl mx-auto flex flex-col gap-6">
+        <div className="w-full min-w-0 p-4 sm:p-8 max-w-7xl mx-auto space-y-6">
             <BankPageHeader
                 badge="Scheduler & Batch Cron"
                 livePill={`${jobs.length + 1} Active Schedules`}
@@ -28,7 +27,6 @@ export default async function ScheduledJobsPage() {
                 subtitle="Monitor core banking close-of-business CRON schedules alongside workflow timers and recurring automation tasks."
             />
 
-            <SubsystemNav group="automation" />
 
             {/* Core Banking Platform Cron Schedule */}
             <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">

@@ -3,7 +3,6 @@ import { getPayload } from 'payload'
 import config from '@payload-config'
 import { ProductSimulatorClient } from './ProductSimulatorClient'
 import { BankPageHeader } from '@/components/banking/page-header'
-import { SubsystemNav } from '@/components/banking/subsystem-nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -36,7 +35,6 @@ export default async function ProductSimulatorPage() {
                     subtitle="Test dynamic product onboarding & loan application forms, field validation events (BVN lookups), and multi-stage workflows."
                 />
 
-                <SubsystemNav group="factory" />
 
                 <div className="bg-card border border-border/80 rounded-2xl shadow-sm p-6 overflow-hidden">
                     <ProductSimulatorClient availableProducts={payloadProducts} />

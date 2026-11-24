@@ -5,7 +5,6 @@ import { GenericDataTable } from "@/components/data-table";
 import { api, Transaction } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 export default function BillsPage() {
     const [data, setData] = useState<Transaction[]>([]);
@@ -28,7 +27,6 @@ export default function BillsPage() {
                 title="Bills & Utility Settlements"
                 subtitle="Audit all customer utility settlements (Electricity DISCOs, Airtime/Data, Cable TV, and Abia State IGR levies)."
             />
-            <SubsystemNav group="factory" />
             <GenericDataTable
                 title="Bills Payments"
                 description="Monitor all customer bill payments (IGR tax, tolls, etc)."

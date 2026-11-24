@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 function ServiceSettingsContent({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -20,7 +19,6 @@ function ServiceSettingsContent({ children }: { children: React.ReactNode }) {
                             title="Service Configuration"
                             subtitle="Configure bill payment categories, transfer rails, fee schedules, dynamic form schemas, and workflow bindings."
                         />
-                        <SubsystemNav group="factory" />
                     </>
                 )}
 

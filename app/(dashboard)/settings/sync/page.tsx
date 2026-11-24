@@ -31,7 +31,6 @@ import { api } from "@/lib/api"
 import { SiteSettings } from "@/lib/api/types"
 import { HarmonizationReport } from "@/components/dashboard/HarmonizationReport"
 import { BankPageHeader } from "@/components/banking/page-header"
-import { SubsystemNav } from "@/components/banking/subsystem-nav"
 
 export default function SyncSettingsPage() {
     const [isLoading, setIsLoading] = useState(true)
@@ -210,7 +209,6 @@ export default function SyncSettingsPage() {
                 }
             />
 
-            <SubsystemNav group="automation" />
 
             <Tabs defaultValue="settings" className="w-full">
                 <TabsList className="bg-muted/50 !h-full p-2 rounded-xl mb-8 flex-wrap h-auto gap-1">

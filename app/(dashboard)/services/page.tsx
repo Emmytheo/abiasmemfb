@@ -10,7 +10,6 @@ import { Loader2, Plus, Edit, Trash2, Zap, ArrowRightLeft } from "lucide-react";
 import { toast } from "sonner";
 import { GenericDataTable } from "@/components/data-table";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 export default function ServicesPage() {
     const [services, setServices] = useState<Service[]>([]);
@@ -63,7 +62,6 @@ export default function ServicesPage() {
                 }
             />
 
-            <SubsystemNav group="factory" />
 
             <GenericDataTable
                 title="Service Catalog"

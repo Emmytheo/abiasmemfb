@@ -6,7 +6,6 @@ import { Suspense } from "react";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useBankProfile } from "@/context/bank-profile-context";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 function ProductSettingsContent({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -24,7 +23,6 @@ function ProductSettingsContent({ children }: { children: React.ReactNode }) {
                             title="Product Configuration"
                             subtitle={`Design product classes, deposit & credit categories, interest terms, and application form schemas offered by ${activeProfile.shortName}.`}
                         />
-                        <SubsystemNav group="factory" />
                     </>
                 )}
 

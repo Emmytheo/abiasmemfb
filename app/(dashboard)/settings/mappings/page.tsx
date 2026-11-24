@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2, Save, AlertCircle, CheckCircle2, Link2, Hash, Trash2, Plus, X, ArrowLeftCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 interface ProviderMapping {
     id: string;
@@ -232,7 +231,6 @@ export default function ProviderMappingsPage() {
                 }
             />
 
-            <SubsystemNav group="automation" />
 
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {[

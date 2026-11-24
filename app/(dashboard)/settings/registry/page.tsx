@@ -8,7 +8,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { CloudUpload, Code, FileJson, CheckCircle2, Loader2, Sparkles, Zap, RefreshCw } from "lucide-react";
 import { BankPageHeader } from "@/components/banking/page-header";
-import { SubsystemNav } from "@/components/banking/subsystem-nav";
 
 export default function RegistryBlueprintsEditor() {
     const [rawJson, setRawJson] = useState("");
@@ -142,7 +141,6 @@ export default function RegistryBlueprintsEditor() {
                 subtitle="Import, validate, or bootstrap Service Definition Language (SDL) JSON specifications to provision products, services, and workflows."
             />
 
-            <SubsystemNav group="factory" />
 
             <Card className="border-2 border-primary/5 shadow-xl shadow-primary/5">
                 <Tabs defaultValue="upload" className="w-full">

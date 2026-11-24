@@ -7,7 +7,6 @@ import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
 import { WorkflowActions, InlineRename, TriggerBadge } from './WorkflowListActions'
 import { BankPageHeader } from '@/components/banking/page-header'
-import { SubsystemNav } from '@/components/banking/subsystem-nav'
 
 export default async function WorkflowsPage() {
     const payload = await getPayload({ config })
@@ -23,7 +22,7 @@ export default async function WorkflowsPage() {
     const failedCount = workflows.filter((w) => w.lastRunStatus === 'FAILED').length
 
     return (
-        <div className="p-4 sm:p-8 max-w-7xl mx-auto flex flex-col gap-6">
+        <div className="w-full min-w-0 p-4 sm:p-8 max-w-7xl mx-auto space-y-6">
             <BankPageHeader
                 badge="Automation Engine · Orchestrator"
                 livePill={`${publishedCount} Published`}
@@ -41,7 +40,6 @@ export default async function WorkflowsPage() {
                 }
             />
 
-            <SubsystemNav group="automation" />
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {[

@@ -94,8 +94,41 @@ export function EndpointsListClient({ endpoints }: { endpoints: Endpoint[] }) {
                 </p>
             ) : null}
 
-            {/* Table */}
-            <div className="border rounded-xl shadow-sm bg-background overflow-x-auto">
+            {/* Mobile Cards (< lg) */}
+            {filtered.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
+                    {filtered.map((ep) => (
+                        <div key={ep.id} className="rounded-2xl border bg-background p-4 shadow-sm space-y-2.5 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                                <Link href={`/endpoints/${ep.id}`} className="font-semibold text-sm text-foreground hover:text-primary line-clamp-2">
+                                    {ep.name}
+                                </Link>
+                                <span className={`font-mono text-xs font-bold shrink-0 ${METHOD_COLORS[ep.method] ?? 'text-muted-foreground'}`}>
+                                    {ep.method}
+                                </span>
+                            </div>
+                            <p className="font-mono text-[11px] text-muted-foreground bg-muted/40 px-2.5 py-1.5 rounded-lg truncate" title={ep.path}>
+                                {ep.path}
+                            </p>
+                            <div className="flex items-center justify-between gap-2 pt-2 border-t">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <Badge variant="outline" className="font-mono text-[10px] truncate max-w-[140px]">{ep.providerName}</Badge>
+                                    <Badge variant={ep.status === 'active' ? 'default' : 'secondary'} className="text-[10px] font-normal shrink-0">{ep.status}</Badge>
+                                </div>
+                                <Link
+                                    href={`/endpoints/${ep.id}`}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 text-xs font-medium whitespace-nowrap shrink-0"
+                                >
+                                    <Edit2 size={13} /> Edit &amp; Test
+                                </Link>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Desktop Table (lg+) */}
+            <div className={`${filtered.length > 0 ? 'hidden lg:block' : 'block'} w-full border rounded-xl shadow-sm bg-background overflow-x-auto`}>
                 {filtered.length === 0 ? (
                     <div className="p-12 text-center text-muted-foreground">
                         <div className="bg-muted w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
