@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { GenericDataTable } from "@/components/data-table";
 import { api, Transaction } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { GraduationCap, ArrowRight } from "lucide-react";
 
 export default function SchoolFeesPage() {
     const [data, setData] = useState<Transaction[]>([]);
@@ -19,7 +22,23 @@ export default function SchoolFeesPage() {
     if (loading) return <div className="p-8">Loading school fees...</div>;
 
     return (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="w-full min-w-0 space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-10 w-10 rounded-xl bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                        <GraduationCap className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <p className="text-sm font-black truncate">School Manager & Campus Cashless Banking Suite</p>
+                        <p className="text-xs text-muted-foreground">Manage partner schools, Parent → Child pocket sub-accounts, term fee invoices, campus POS shops, and student NFC cards.</p>
+                    </div>
+                </div>
+                <Button size="sm" asChild className="font-bold whitespace-nowrap shrink-0">
+                    <Link href="/dashboard/schools">
+                        Open School Manager <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+                    </Link>
+                </Button>
+            </div>
             <GenericDataTable
                 title="School Fees Payments"
                 description="Monitor all customer school fees payments."

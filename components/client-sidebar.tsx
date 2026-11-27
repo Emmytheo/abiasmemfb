@@ -30,7 +30,9 @@ import {
     ArrowRight,
     ChevronLeft,
     ChevronRight,
-    Smartphone
+    Smartphone,
+    GraduationCap,
+    Store
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -287,6 +289,14 @@ export function ClientSidebar({
                         { title: "Hardware Management", url: "/agent/terminals", icon: Smartphone },
                     ],
                 }] : []),
+                ...(mods.schoolCollections ? [{
+                    title: "Campus & Schools",
+                    minRole: "user",
+                    items: [
+                        { title: "Campus Shop POS", url: "/school-pos", icon: Store },
+                        { title: "Family & School Hub", url: "/school-manager", icon: GraduationCap },
+                    ],
+                }] : []),
                 {
                     title: "Support & Settings",
                     minRole: "user",
@@ -348,6 +358,10 @@ export function ClientSidebar({
         }
 
         const digitalHubItems = [
+            ...(mods.schoolCollections ? [
+                { title: "Family & School Hub", url: "/school-manager", icon: GraduationCap },
+                { title: "Campus Shop POS", url: "/school-pos", icon: Store },
+            ] : []),
             ...(mods.smartCards ? [{ title: "Smart Cards", url: "/my-cards", icon: CreditCard }] : []),
             ...(mods.cooperativeEsusu ? [{ title: "Target Vaults", url: "/esusu", icon: Users }] : []),
             ...(mods.agencyPos ? [{ title: "Agent & Cash-In", url: "/agent/dashboard", icon: Landmark }] : []),

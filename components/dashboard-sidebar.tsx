@@ -130,6 +130,18 @@ const navGroups: AdminNavGroup[] = [
         title: "Digital Hub Admin",
         items: [
             {
+                title: "School Manager",
+                url: "/dashboard/schools",
+                icon: GraduationCap,
+                moduleKey: "schoolCollections",
+            },
+            {
+                title: "Campus Shop POS",
+                url: "/dashboard/schools/pos",
+                icon: Wifi,
+                moduleKey: "schoolCollections",
+            },
+            {
                 title: "Copteller Custody",
                 url: "/dashboard/copteller",
                 icon: Globe,
