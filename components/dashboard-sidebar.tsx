@@ -142,6 +142,12 @@ const navGroups: AdminNavGroup[] = [
                 moduleKey: "schoolCollections",
             },
             {
+                title: "School Offices Portal",
+                url: "/school-office",
+                icon: Building,
+                moduleKey: "schoolCollections",
+            },
+            {
                 title: "Copteller Custody",
                 url: "/dashboard/copteller",
                 icon: Globe,

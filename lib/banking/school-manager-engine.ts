@@ -1903,8 +1903,9 @@ export async function getAdminSchoolManagerSnapshot() {
     const totalFeesBilledKobo = invoicesRes.rows.reduce((s, r) => s + Number(r.total_amount_kobo || 0), 0)
     const totalFeesCollectedKobo = invoicesRes.rows.reduce((s, r) => s + Number(r.paid_amount_kobo || 0), 0)
     const totalPosVolumeKobo = shopsRes.rows.reduce((s, r) => s + Number(r.total_sales_kobo || 0), 0)
+    const cutoff24h = Date.now() - 24 * 60 * 60 * 1000
     const todayPosVolumeKobo = txRes.rows
-        .filter((t) => t.tx_type === "pos_purchase" && new Date(t.created_at).toDateString() === new Date().toDateString())
+        .filter((t) => t.tx_type === "pos_purchase" && new Date(t.created_at).getTime() >= cutoff24h)
         .reduce((s, r) => s + Number(r.amount_kobo || 0), 0)
     const activeNfcCount = credsRes.rows.filter((c) => c.status === "active").length
 
@@ -1936,9 +1937,40 @@ export async function getAdminSchoolManagerSnapshot() {
 /**
  * Parent-scoped Family & School Portal Snapshot (Main MFB accounts -> linked Children sub-accounts,
  * NFC Smart Cards, Pending School Fee Invoices, Campus Shops & live child spend telemetry).
+ * When an authenticated Bank Admin opens the parent portal without personal children linked,
+ * automatically enables Admin Family Preview mode so they can inspect & test any enrolled family live.
  */
-export async function getParentSchoolPortalSnapshot(userId: string) {
+export async function getParentSchoolPortalSnapshot(
+    userId: string,
+    options?: { isAdmin?: boolean; overrideParentUserId?: string }
+) {
     await ensureSchoolManagerTables()
+
+    let targetUserId = userId
+    let adminPreviewMode = false
+    let availableFamilies: Array<{ parent_user_id: string; parent_name: string; children_count: number }> = []
+
+    if (options?.isAdmin) {
+        const famListRes = await queryBankSuite(`
+            SELECT parent_user_id, MAX(parent_name) AS parent_name, COUNT(*)::int AS children_count
+            FROM public.bs_school_students
+            WHERE status = 'active'
+            GROUP BY parent_user_id
+            ORDER BY COUNT(*) DESC, MIN(id) ASC
+        `)
+        availableFamilies = famListRes.rows
+
+        if (options.overrideParentUserId) {
+            targetUserId = options.overrideParentUserId
+            adminPreviewMode = targetUserId !== userId
+        } else {
+            const ownCount = availableFamilies.find((f) => f.parent_user_id === userId)
+            if (!ownCount && availableFamilies.length > 0) {
+                targetUserId = availableFamilies[0].parent_user_id
+                adminPreviewMode = true
+            }
+        }
+    }
 
     const [accountsRes, schoolsRes, studentsRes] = await Promise.all([
         queryBankSuite(
@@ -1949,7 +1981,7 @@ export async function getParentSchoolPortalSnapshot(userId: string) {
                AND COALESCE(is_archived, FALSE) = FALSE
                AND COALESCE(notes, '') NOT LIKE 'Student Pocket Sub-Account%'
              ORDER BY is_primary DESC, balance DESC, id ASC`,
-            [userId]
+            [targetUserId]
         ),
         queryBankSuite(`SELECT id, code, name, motto, current_term, academic_session, logo_accent, settlement_nuban FROM public.bs_schools WHERE status = 'active' ORDER BY id ASC`),
         queryBankSuite(
@@ -1966,7 +1998,7 @@ export async function getParentSchoolPortalSnapshot(userId: string) {
              LEFT JOIN public.accounts ka ON ka.id = s.pocket_account_id
              WHERE s.parent_user_id = $1
              ORDER BY s.id ASC`,
-            [userId]
+            [targetUserId]
         ),
     ])
 
@@ -2024,6 +2056,9 @@ export async function getParentSchoolPortalSnapshot(userId: string) {
     )
 
     return {
+        adminPreviewMode,
+        activeParentUserId: targetUserId,
+        availableFamilies,
         summary: {
             totalMainBalanceKobo,
             totalChildrenPocketKobo,

@@ -49,7 +49,12 @@ export function DashboardBreadcrumb() {
         segments[0] === "agent" ||
         segments[0] === "pay" ||
         segments[0] === "explore" ||
-        segments[0] === "applications";
+        segments[0] === "applications" ||
+        segments[0] === "school-manager" ||
+        segments[0] === "school-pos" ||
+        segments[0] === "school-office" ||
+        segments[0] === "campus-vendor" ||
+        segments[0] === "student-portal";
     const homeHref = isClientRoute ? "/client-dashboard" : "/dashboard";
 
     // Skip the word "dashboard" or "client-dashboard" if it's the first segment to prevent Home > Dashboard > Dashboard

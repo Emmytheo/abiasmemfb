@@ -8,7 +8,7 @@ import { CampusPosTerminal } from "@/components/banking/school-manager/CampusPos
 
 export default function AdminCampusPosPage() {
     return (
-        <div className="w-full min-w-0 space-y-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 w-full min-w-0 space-y-6">
             <BankPageHeader
                 badge="Campus Cashless POS Kiosk"
                 livePill="Web NFC · USB RFID · Signed QR Ready"

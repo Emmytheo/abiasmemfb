@@ -29,12 +29,15 @@ import {
     Shirt,
     HeartPulse,
     Tag,
+    X,
+    ArrowDown,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { formatNaira } from "@/components/banking/school-manager/StudentNfcCard"
+import { getAvatarGradientStyle } from "@/components/banking/school-manager/school-gradients"
 
 interface ShopRecord {
     id: number
@@ -106,9 +109,13 @@ const CATEGORY_META: Record<string, { label: string; icon: any; badge: string }>
 
 export function CampusPosTerminal({
     initialShopId,
+    initialTapIdentifier,
+    lockedShop = false,
     onSaleComplete,
 }: {
     initialShopId?: number
+    initialTapIdentifier?: string
+    lockedShop?: boolean
     onSaleComplete?: () => void
 }) {
     const [loading, setLoading] = React.useState(true)
@@ -117,6 +124,7 @@ export function CampusPosTerminal({
     const [recentSales, setRecentSales] = React.useState<any[]>([])
 
     const [selectedShopId, setSelectedShopId] = React.useState<number | null>(initialShopId || null)
+    const autoTappedRef = React.useRef<string>("")
     const [catalogSearch, setCatalogSearch] = React.useState("")
     const [customItemName, setCustomItemName] = React.useState("")
     const [customItemNaira, setCustomItemNaira] = React.useState("")
@@ -163,6 +171,13 @@ export function CampusPosTerminal({
         setNfcSupported(typeof window !== "undefined" && "NDEFReader" in window)
     }, [loadPosData])
 
+    // Sync shop switcher when parent passes a specific shop ID
+    React.useEffect(() => {
+        if (initialShopId && shops.some((s) => Number(s.id) === Number(initialShopId))) {
+            setSelectedShopId(Number(initialShopId))
+        }
+    }, [initialShopId, shops])
+
     const activeShop = React.useMemo(
         () => shops.find((s) => Number(s.id) === Number(selectedShopId)) || shops[0] || null,
         [shops, selectedShopId]
@@ -208,6 +223,27 @@ export function CampusPosTerminal({
         },
         [activeShop?.id, cartTotalKobo]
     )
+
+    // Auto-identify when a parent or admin launches POS directly from a specific student NFC card
+    React.useEffect(() => {
+        if (!initialTapIdentifier || shops.length === 0) return
+        if (autoTappedRef.current === initialTapIdentifier) return
+        autoTappedRef.current = initialTapIdentifier
+        const matchingCard = quickTapCards.find(
+            (c) =>
+                c.tag_uid.toUpperCase() === initialTapIdentifier.toUpperCase() ||
+                c.admission_number.toUpperCase() === initialTapIdentifier.toUpperCase()
+        )
+        let shopIdToUse = activeShop?.id
+        if (matchingCard) {
+            const sameSchoolShop = shops.find((s) => Number(s.school_id) === Number(matchingCard.school_id))
+            if (sameSchoolShop) {
+                setSelectedShopId(Number(sameSchoolShop.id))
+                shopIdToUse = Number(sameSchoolShop.id)
+            }
+        }
+        identifyStudent(initialTapIdentifier, shopIdToUse)
+    }, [initialTapIdentifier, shops, quickTapCards, activeShop?.id, identifyStudent])
 
     // Refresh checks if student is already identified and cart total changes
     React.useEffect(() => {
@@ -468,25 +504,27 @@ export function CampusPosTerminal({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <select
-                            aria-label="Select Campus Shop POS Terminal"
-                            value={activeShop.id}
-                            onChange={(e) => {
-                                const nextId = Number(e.target.value)
-                                setSelectedShopId(nextId)
-                                setCart([])
-                                setIdentified(null)
-                                setIdentifierInput("")
-                            }}
-                            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-bold max-w-full sm:max-w-[280px]"
-                        >
-                            {shops.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                    {s.name} ({s.school_code} · {s.category})
-                                </option>
-                            ))}
-                        </select>
+                    <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto shrink-0">
+                        {!lockedShop && (
+                            <select
+                                aria-label="Select Campus Shop POS Terminal"
+                                value={activeShop.id}
+                                onChange={(e) => {
+                                    const nextId = Number(e.target.value)
+                                    setSelectedShopId(nextId)
+                                    setCart([])
+                                    setIdentified(null)
+                                    setIdentifierInput("")
+                                }}
+                                className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-bold flex-1 sm:flex-none w-full sm:w-auto sm:max-w-[320px] min-w-0"
+                            >
+                                {shops.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} ({s.school_code} · {s.category})
+                                    </option>
+                                ))}
+                            </select>
+                        )}
                         <Button
                             type="button"
                             size="sm"
@@ -666,7 +704,7 @@ export function CampusPosTerminal({
                 </div>
 
                 {/* RIGHT (5 cols): Active Cart, 4-Mode NFC/RFID/QR Tap Pad, PIN & Atomic Checkout */}
-                <div className="xl:col-span-5 space-y-4 min-w-0">
+                <div id="campus-pos-checkout" className="xl:col-span-5 space-y-4 min-w-0 scroll-mt-20">
                     <div className="rounded-2xl border bg-card p-4 sm:p-5 shadow-md space-y-4">
                         {/* Order Cart */}
                         <div className="flex items-center justify-between">
@@ -877,9 +915,8 @@ export function CampusPosTerminal({
                                         <div className="flex items-start justify-between gap-2">
                                             <div className="flex items-center gap-2.5 min-w-0">
                                                 <div
-                                                    className={`h-10 w-10 rounded-xl bg-gradient-to-br ${
-                                                        identified.student.avatarColor || "from-emerald-500 to-teal-600"
-                                                    } text-white font-black text-xs flex items-center justify-center shrink-0 shadow`}
+                                                    style={getAvatarGradientStyle(identified.student.avatarColor)}
+                                                    className="h-10 w-10 rounded-xl text-white font-black text-xs flex items-center justify-center shrink-0 shadow"
                                                 >
                                                     {identified.student.firstName[0]}
                                                     {identified.student.lastName[0]}
@@ -891,15 +928,29 @@ export function CampusPosTerminal({
                                                     </p>
                                                 </div>
                                             </div>
-                                            {identified.eligible ? (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase whitespace-nowrap shrink-0">
-                                                    <ShieldCheck className="h-3 w-3" /> Verified
-                                                </span>
-                                            ) : (
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase whitespace-nowrap shrink-0">
-                                                    <ShieldAlert className="h-3 w-3" /> Blocked
-                                                </span>
-                                            )}
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                {identified.eligible ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase whitespace-nowrap shrink-0">
+                                                        <ShieldCheck className="h-3 w-3" /> Verified
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black uppercase whitespace-nowrap shrink-0">
+                                                        <ShieldAlert className="h-3 w-3" /> Blocked
+                                                    </span>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setIdentified(null)
+                                                        setIdentifierInput("")
+                                                        setStudentPin("")
+                                                    }}
+                                                    title="Clear tapped student"
+                                                    className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
+                                                >
+                                                    <X className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
                                         </div>
 
                                         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -928,14 +979,14 @@ export function CampusPosTerminal({
                                             </div>
                                         )}
 
-                                        {/* 4-Digit Student PIN Prompt when above contactless threshold or manual ID */}
+                                        {/* 4-Digit Student PIN Prompt + Touch Keypad when above contactless threshold or manual ID */}
                                         {identified.eligible && identified.pinRequired && (
-                                            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
+                                            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2.5">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="text-[11px] font-black text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
                                                         <KeyRound className="h-3.5 w-3.5" /> Student 4-Digit PIN Required
                                                     </span>
-                                                    <span className="text-[10px] text-muted-foreground">Default: 1234</span>
+                                                    <span className="text-[10px] text-muted-foreground">Demo: 1234</span>
                                                 </div>
                                                 <Input
                                                     type="password"
@@ -946,6 +997,22 @@ export function CampusPosTerminal({
                                                     placeholder="••••"
                                                     className="h-10 text-center text-lg font-black tracking-[0.6em] bg-background"
                                                 />
+                                                <div className="grid grid-cols-3 gap-1.5">
+                                                    {["1", "2", "3", "4", "5", "6", "7", "8", "9", "CLR", "0", "⌫"].map((key) => (
+                                                        <button
+                                                            key={key}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                if (key === "CLR") setStudentPin("")
+                                                                else if (key === "⌫") setStudentPin((p) => p.slice(0, -1))
+                                                                else setStudentPin((p) => (p.length < 4 ? p + key : p))
+                                                            }}
+                                                            className="h-9 rounded-lg border border-border bg-background hover:bg-muted active:scale-95 text-xs font-black transition-all"
+                                                        >
+                                                            {key}
+                                                        </button>
+                                                    ))}
+                                                </div>
                                             </div>
                                         )}
                                     </motion.div>
@@ -1116,6 +1183,24 @@ export function CampusPosTerminal({
                         </table>
                     </div>
                 </div>
+            )}
+
+            {/* Mobile/Tablet Floating Cart Checkout Jump Pill */}
+            {cart.length > 0 && (
+                <button
+                    type="button"
+                    onClick={() =>
+                        document.getElementById("campus-pos-checkout")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                    }
+                    className="xl:hidden fixed bottom-20 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-primary text-primary-foreground px-4 py-2.5 text-xs font-black shadow-2xl border border-white/20 active:scale-95 transition-transform"
+                >
+                    <ShoppingCart className="h-4 w-4 shrink-0" />
+                    <span>
+                        {cart.reduce((s, i) => s + i.qty, 0)} item{cart.reduce((s, i) => s + i.qty, 0) === 1 ? "" : "s"} ·{" "}
+                        {formatNaira(cartTotalKobo)}
+                    </span>
+                    <ArrowDown className="h-3.5 w-3.5 shrink-0" />
+                </button>
             )}
         </div>
     )

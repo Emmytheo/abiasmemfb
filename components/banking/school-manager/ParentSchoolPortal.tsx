@@ -1,11 +1,9 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { motion, AnimatePresence } from "framer-motion"
 import {
     GraduationCap,
-    Wallet,
     Receipt,
     Wifi,
     Plus,
@@ -14,13 +12,12 @@ import {
     SlidersHorizontal,
     CheckCircle2,
     Printer,
-    Sparkles,
     X,
     Users,
-    Store,
     Activity,
     ShieldCheck,
     Landmark,
+    Eye,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -28,6 +25,8 @@ import { Badge } from "@/components/ui/badge"
 import { BankPageHeader } from "@/components/banking/page-header"
 import { StudentNfcCard, formatNaira } from "@/components/banking/school-manager/StudentNfcCard"
 import { CampusPosTerminal } from "@/components/banking/school-manager/CampusPosTerminal"
+import { SchoolModal } from "@/components/banking/school-manager/SchoolModal"
+import { SchoolPersonaBar } from "@/components/banking/school-manager/SchoolPersonaBar"
 import { toast } from "sonner"
 
 type ParentTab = "children" | "fees" | "activity" | "pos"
@@ -45,9 +44,10 @@ export function ParentSchoolPortal() {
     const [data, setData] = React.useState<any>(null)
     const [tab, setTab] = React.useState<ParentTab>("children")
     const [selectedMainAccountId, setSelectedMainAccountId] = React.useState<string>("")
+    const [previewParentId, setPreviewParentId] = React.useState<string>("")
     const [busyId, setBusyId] = React.useState<string | null>(null)
 
-    // Modals
+    // Modals & interactive flows
     const [fundChild, setFundChild] = React.useState<any>(null)
     const [fundNaira, setFundNaira] = React.useState("3000")
     const [showBulkFund, setShowBulkFund] = React.useState(false)
@@ -75,15 +75,28 @@ export function ParentSchoolPortal() {
     const [payInvoice, setPayInvoice] = React.useState<any>(null)
     const [payNaira, setPayNaira] = React.useState("")
     const [receipt, setReceipt] = React.useState<any>(null)
+    const [pendingTapUid, setPendingTapUid] = React.useState<string | undefined>(undefined)
+    const [replaceTagChild, setReplaceTagChild] = React.useState<any>(null)
+    const [replaceTagType, setReplaceTagType] = React.useState("nfc_card")
+    const [replaceTagUid, setReplaceTagUid] = React.useState("")
 
-    const loadPortal = React.useCallback(async () => {
+    const loadPortal = React.useCallback(async (overrideParent?: string) => {
         try {
-            const res = await fetch("/api/schools/parent-portal", { cache: "no-store" })
+            const targetParent = overrideParent !== undefined ? overrideParent : previewParentId
+            const url = targetParent
+                ? `/api/schools/parent-portal?parent_user_id=${encodeURIComponent(targetParent)}`
+                : "/api/schools/parent-portal"
+            const res = await fetch(url, { cache: "no-store" })
             const json = await res.json()
             if (!res.ok) throw new Error(json.error || "Unable to load Family School Portal")
             setData(json)
             if (json.mainAccounts?.[0]) {
-                setSelectedMainAccountId((prev) => prev || String(json.mainAccounts[0].id))
+                setSelectedMainAccountId(String(json.mainAccounts[0].id))
+            } else {
+                setSelectedMainAccountId("")
+            }
+            if (json.activeParentUserId && !previewParentId) {
+                setPreviewParentId(String(json.activeParentUserId))
             }
             if (json.schools?.[0]) {
                 setAddChildForm((p) => (p.schoolId ? p : { ...p, schoolId: String(json.schools[0].id) }))
@@ -93,11 +106,26 @@ export function ParentSchoolPortal() {
         } finally {
             setLoading(false)
         }
-    }, [])
+    }, [previewParentId])
 
     React.useEffect(() => {
         loadPortal()
     }, [loadPortal])
+
+    // Close modals on Escape key
+    React.useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return
+            setFundChild(null)
+            setShowBulkFund(false)
+            setShowAddChild(false)
+            setControlChild(null)
+            setPayInvoice(null)
+            setReplaceTagChild(null)
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [])
 
     const mainAccounts: any[] = data?.mainAccounts || []
     const children: any[] = data?.children || []
@@ -105,6 +133,7 @@ export function ParentSchoolPortal() {
     const invoices: any[] = data?.invoices || []
     const transactions: any[] = data?.transactions || []
     const schools: any[] = data?.schools || []
+    const availableFamilies: any[] = data?.availableFamilies || []
     const summary = data?.summary || {}
 
     const activeMainAcc = mainAccounts.find((a) => String(a.id) === selectedMainAccountId) || mainAccounts[0]
@@ -300,6 +329,34 @@ export function ParentSchoolPortal() {
         }
     }
 
+    const handleReplaceChildTag = async (e: React.FormEvent) => {
+        e.preventDefault()
+        if (!replaceTagChild) return
+        setBusyId(`replace_tag_${replaceTagChild.id}`)
+        try {
+            const res = await fetch("/api/schools/credentials", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    student_id: replaceTagChild.id,
+                    credential_type: replaceTagType,
+                    tag_uid: replaceTagUid || undefined,
+                    revoke_existing_same_type: true,
+                }),
+            })
+            const json = await res.json()
+            if (!res.ok) throw new Error(json.error)
+            toast.success(`Issued new ${json.credential.display_label} (${json.credential.tag_uid}) & revoked previous tag!`)
+            setReplaceTagChild(null)
+            setReplaceTagUid("")
+            await loadPortal()
+        } catch (err: any) {
+            toast.error(err.message)
+        } finally {
+            setBusyId(null)
+        }
+    }
+
     return (
         <div className="w-full min-w-0 space-y-6">
             <BankPageHeader
@@ -331,8 +388,40 @@ export function ParentSchoolPortal() {
                 }
             />
 
+            {/* Multi-Stakeholder Persona Switcher */}
+            <SchoolPersonaBar onPersonaChanged={() => loadPortal()} />
+
+            {/* Admin Family Preview Bar (only shown to Bank Admins previewing parent experience) */}
+            {data?.adminPreviewMode && availableFamilies.length > 0 && (
+                <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 min-w-0">
+                        <Eye className="h-4 w-4 shrink-0" />
+                        <span className="font-bold leading-snug">
+                            Admin Family Preview Mode — Inspecting live Parent Banking view for an enrolled family
+                        </span>
+                    </div>
+                    <select
+                        aria-label="Switch Previewed Parent Family"
+                        value={previewParentId}
+                        onChange={(e) => {
+                            const nextId = e.target.value
+                            setPreviewParentId(nextId)
+                            setLoading(true)
+                            loadPortal(nextId)
+                        }}
+                        className="h-8 rounded-lg border border-amber-500/40 bg-background px-2.5 text-xs font-bold max-w-full sm:max-w-[260px] min-w-0"
+                    >
+                        {availableFamilies.map((f) => (
+                            <option key={f.parent_user_id} value={f.parent_user_id}>
+                                {f.parent_name} ({f.children_count} kids)
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            )}
+
             {/* Parent Main Account Control Strip */}
-            <div className="rounded-2xl border bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white p-5 shadow-xl">
+            <div className="rounded-2xl border bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white p-4 sm:p-5 shadow-xl overflow-hidden">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1.5 min-w-0">
                         <div className="flex items-center gap-2">
@@ -341,7 +430,7 @@ export function ParentSchoolPortal() {
                                 Parent Primary Funding Account
                             </span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
                             <p className="text-2xl sm:text-3xl font-black tracking-tight tabular-nums">
                                 {formatNaira(activeMainAcc?.balance ?? summary.totalMainBalanceKobo)}
                             </p>
@@ -350,7 +439,7 @@ export function ParentSchoolPortal() {
                                     aria-label="Select Parent Main MFB Account"
                                     value={selectedMainAccountId}
                                     onChange={(e) => setSelectedMainAccountId(e.target.value)}
-                                    className="h-8 rounded-lg bg-white/10 border border-white/20 px-2.5 text-xs font-bold text-white"
+                                    className="h-8 rounded-lg bg-white/10 border border-white/20 px-2.5 text-xs font-bold text-white max-w-full min-w-0 truncate"
                                 >
                                     {mainAccounts.map((acc) => (
                                         <option key={acc.id} value={String(acc.id)} className="text-slate-900">
@@ -360,27 +449,27 @@ export function ParentSchoolPortal() {
                                 </select>
                             )}
                         </div>
-                        <p className="text-xs text-white/70">
+                        <p className="text-xs text-white/75 leading-relaxed">
                             Powers instant pocket-money sub-account transfers AND direct school tuition settlements with zero teller queues.
                         </p>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2.5 sm:gap-3 shrink-0">
-                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
-                            <p className="text-[10px] uppercase font-bold text-white/70">Kids Float</p>
-                            <p className="text-sm sm:text-base font-black text-emerald-300 tabular-nums">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 shrink-0">
+                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex sm:flex-col items-center justify-between sm:justify-center text-center min-w-0">
+                            <p className="text-[10px] uppercase font-bold text-white/75">Kids Float</p>
+                            <p className="text-sm sm:text-base font-black text-emerald-300 tabular-nums truncate">
                                 {formatNaira(summary.totalChildrenPocketKobo)}
                             </p>
                         </div>
-                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
-                            <p className="text-[10px] uppercase font-bold text-white/70">Fees Due</p>
-                            <p className="text-sm sm:text-base font-black text-amber-300 tabular-nums">
+                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex sm:flex-col items-center justify-between sm:justify-center text-center min-w-0">
+                            <p className="text-[10px] uppercase font-bold text-white/75">Fees Due</p>
+                            <p className="text-sm sm:text-base font-black text-amber-300 tabular-nums truncate">
                                 {formatNaira(summary.totalPendingFeesKobo)}
                             </p>
                         </div>
-                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 text-center">
-                            <p className="text-[10px] uppercase font-bold text-white/70">NFC Tags</p>
-                            <p className="text-sm sm:text-base font-black text-sky-300 tabular-nums">
+                        <div className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex sm:flex-col items-center justify-between sm:justify-center text-center min-w-0">
+                            <p className="text-[10px] uppercase font-bold text-white/75">NFC Tags</p>
+                            <p className="text-sm sm:text-base font-black text-sky-300 tabular-nums truncate">
                                 {summary.activeTagsCount ?? 0} Active
                             </p>
                         </div>
@@ -403,7 +492,7 @@ export function ParentSchoolPortal() {
                                 <p className="text-xs font-black uppercase text-emerald-700 dark:text-emerald-400">
                                     Verified School Fee E-Receipt · {receipt.reference}
                                 </p>
-                                <p className="text-sm font-bold truncate">
+                                <p className="text-xs sm:text-sm font-bold leading-snug">
                                     Paid <strong>{formatNaira(receipt.paidAmountKobo)}</strong> for {receipt.studentName} to{" "}
                                     {receipt.schoolName} ({receipt.schoolNuban})
                                 </p>
@@ -471,7 +560,9 @@ export function ParentSchoolPortal() {
                         ) : (
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                                 {children.map((child) => {
-                                    const cred = credentials.find((c) => Number(c.student_id) === Number(child.id) && c.status === "active") || credentials.find((c) => Number(c.student_id) === Number(child.id))
+                                    const cred =
+                                        credentials.find((c) => Number(c.student_id) === Number(child.id) && c.status === "active") ||
+                                        credentials.find((c) => Number(c.student_id) === Number(child.id))
                                     const dailyCap = Number(child.daily_spend_limit_kobo || 1)
                                     const spentToday = Number(child.spent_today_kobo || 0)
                                     const pct = Math.min(100, Math.round((spentToday / dailyCap) * 100))
@@ -500,11 +591,14 @@ export function ParentSchoolPortal() {
                                                     setFundNaira("3000")
                                                 }}
                                                 onToggleFreeze={(next) => handleToggleFreeze(Number(child.id), next)}
-                                                onSimulateTap={() => setTab("pos")}
+                                                onSimulateTap={(uid) => {
+                                                    setPendingTapUid(uid)
+                                                    setTab("pos")
+                                                }}
                                                 busy={busyId === `freeze_${child.id}`}
                                             />
 
-                                            {/* Daily Cap Progress + Limits Button */}
+                                            {/* Daily Cap Progress + Limits & Lost Tag Actions */}
                                             <div className="rounded-xl bg-muted/40 border p-3 space-y-2">
                                                 <div className="flex items-center justify-between gap-2 text-xs">
                                                     <span className="font-bold text-muted-foreground">Daily Campus Spend</span>
@@ -518,25 +612,38 @@ export function ParentSchoolPortal() {
                                                         style={{ width: `${pct}%` }}
                                                     />
                                                 </div>
-                                                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                                                     <span>PIN above {formatNaira(child.pin_required_above_kobo)}</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setControlChild(child)
-                                                            setCtrlForm({
-                                                                dailyLimitNaira: String(Math.round(Number(child.daily_spend_limit_kobo || 500000) / 100)),
-                                                                perTxLimitNaira: String(Math.round(Number(child.per_tx_limit_kobo || 250000) / 100)),
-                                                                pinThresholdNaira: String(Math.round(Number(child.pin_required_above_kobo || 150000) / 100)),
-                                                                autoAllowanceNaira: String(Math.round(Number(child.auto_allowance_kobo || 0) / 100)),
-                                                                autoAllowanceFrequency: child.auto_allowance_frequency || "none",
-                                                                newPin: "",
-                                                            })
-                                                        }}
-                                                        className="text-primary font-bold hover:underline inline-flex items-center gap-1"
-                                                    >
-                                                        <SlidersHorizontal className="h-3 w-3" /> Edit Limits & PIN
-                                                    </button>
+                                                    <div className="flex items-center gap-3">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setReplaceTagChild(child)
+                                                                setReplaceTagType(cred?.credential_type || "nfc_card")
+                                                                setReplaceTagUid("")
+                                                            }}
+                                                            className="text-amber-600 dark:text-amber-400 font-bold hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                                                        >
+                                                            <Wifi className="h-3 w-3 rotate-90" /> Replace NFC Tag
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setControlChild(child)
+                                                                setCtrlForm({
+                                                                    dailyLimitNaira: String(Math.round(Number(child.daily_spend_limit_kobo || 500000) / 100)),
+                                                                    perTxLimitNaira: String(Math.round(Number(child.per_tx_limit_kobo || 250000) / 100)),
+                                                                    pinThresholdNaira: String(Math.round(Number(child.pin_required_above_kobo || 150000) / 100)),
+                                                                    autoAllowanceNaira: String(Math.round(Number(child.auto_allowance_kobo || 0) / 100)),
+                                                                    autoAllowanceFrequency: child.auto_allowance_frequency || "none",
+                                                                    newPin: "",
+                                                                })
+                                                            }}
+                                                            className="text-primary font-bold hover:underline inline-flex items-center gap-1 whitespace-nowrap"
+                                                        >
+                                                            <SlidersHorizontal className="h-3 w-3" /> Limits & PIN
+                                                        </button>
+                                                    </div>
                                                 </div>
                                             </div>
 
@@ -584,7 +691,7 @@ export function ParentSchoolPortal() {
                                 invoices.map((inv) => {
                                     const rem = Math.max(0, Number(inv.total_amount_kobo) - Number(inv.paid_amount_kobo))
                                     return (
-                                        <div key={inv.id} className="rounded-2xl border bg-card p-5 shadow-sm space-y-3.5">
+                                        <div key={inv.id} className="rounded-2xl border bg-card p-4 sm:p-5 shadow-sm space-y-3.5">
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="min-w-0">
                                                     <p className="text-[11px] font-mono text-muted-foreground">{inv.invoice_ref}</p>
@@ -610,11 +717,13 @@ export function ParentSchoolPortal() {
                                                         <span className="font-mono font-bold shrink-0">{formatNaira(li.amountKobo)}</span>
                                                     </div>
                                                 ))}
-                                                <div className="border-t pt-1.5 flex items-center justify-between font-black">
+                                                <div className="border-t pt-1.5 flex flex-wrap items-center justify-between gap-1 font-black">
                                                     <span>Total / Paid</span>
                                                     <span className="tabular-nums">
                                                         {formatNaira(inv.total_amount_kobo)} ·{" "}
-                                                        <span className="text-emerald-600">{formatNaira(inv.paid_amount_kobo)} paid</span>
+                                                        <span className="text-emerald-600 dark:text-emerald-400">
+                                                            {formatNaira(inv.paid_amount_kobo)} paid
+                                                        </span>
                                                     </span>
                                                 </div>
                                             </div>
@@ -630,11 +739,11 @@ export function ParentSchoolPortal() {
                                                     Pay {formatNaira(rem)} from Main Account
                                                 </Button>
                                             ) : (
-                                                <div className="flex items-center justify-between text-xs text-emerald-600 font-bold bg-emerald-500/10 rounded-xl px-3 py-2">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-500/10 rounded-xl px-3 py-2">
                                                     <span className="flex items-center gap-1.5">
-                                                        <ShieldCheck className="h-4 w-4" /> Paid in Full
+                                                        <ShieldCheck className="h-4 w-4 shrink-0" /> Paid in Full
                                                     </span>
-                                                    <span className="font-mono">{inv.last_payment_ref}</span>
+                                                    <span className="font-mono text-[11px] truncate">{inv.last_payment_ref}</span>
                                                 </div>
                                             )}
                                         </div>
@@ -659,14 +768,14 @@ export function ParentSchoolPortal() {
                                                 <div className="min-w-0">
                                                     <div className="flex flex-wrap items-center gap-1.5">
                                                         <span className="text-xs font-black">{tx.student_name}</span>
-                                                        <Badge variant="outline" className="text-[10px] uppercase font-bold">
+                                                        <Badge variant="outline" className="text-[10px] uppercase font-bold whitespace-nowrap">
                                                             {String(tx.tx_type).replace("_", " ")}
                                                         </Badge>
                                                         {tx.shop_name && (
-                                                            <span className="text-[11px] font-semibold text-primary">{tx.shop_name}</span>
+                                                            <span className="text-[11px] font-semibold text-primary truncate">{tx.shop_name}</span>
                                                         )}
                                                     </div>
-                                                    <p className="text-xs text-muted-foreground truncate mt-0.5">
+                                                    <p className="text-xs text-muted-foreground line-clamp-2 sm:truncate mt-0.5">
                                                         {tx.item_summary || tx.narration}
                                                     </p>
                                                     <p className="text-[10px] text-muted-foreground font-mono">
@@ -674,7 +783,7 @@ export function ParentSchoolPortal() {
                                                     </p>
                                                 </div>
                                                 <div className="text-right shrink-0">
-                                                    <p className={`text-sm font-black tabular-nums ${isDebit ? "text-rose-600" : "text-emerald-600"}`}>
+                                                    <p className={`text-sm font-black tabular-nums ${isDebit ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                                                         {isDebit ? "-" : "+"}
                                                         {formatNaira(tx.amount_kobo)}
                                                     </p>
@@ -693,204 +802,208 @@ export function ParentSchoolPortal() {
                     )}
 
                     {/* TAB 4: LIVE CAMPUS POS TAP TEST */}
-                    {tab === "pos" && <CampusPosTerminal onSaleComplete={loadPortal} />}
+                    {tab === "pos" && (
+                        <CampusPosTerminal initialTapIdentifier={pendingTapUid} onSaleComplete={loadPortal} />
+                    )}
                 </>
             )}
 
-            {/* ============ PARENT MODALS ============ */}
+            {/* ============ PARENT MODALS (Full-Viewport Portal Backdrops) ============ */}
             {fundChild && (
-                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h3 className="text-base font-black">Top Up {fundChild.first_name}&apos;s Pocket Card</h3>
-                                <p className="text-xs text-muted-foreground">
-                                    Debits Main NUBAN {activeMainAcc?.account_number} → Pocket {fundChild.pocket_nuban}
-                                </p>
-                            </div>
-                            <button type="button" onClick={() => setFundChild(null)} className="p-1 rounded-lg hover:bg-muted">
-                                <X className="h-4 w-4" />
-                            </button>
+                <SchoolModal
+                    title={`Top Up ${fundChild.first_name}'s Pocket Card`}
+                    subtitle={`Debits Main NUBAN ${activeMainAcc?.account_number || "—"} → Pocket ${fundChild.pocket_nuban}`}
+                    onClose={() => setFundChild(null)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handleFundSingle} className="space-y-3">
+                        <div className="flex flex-wrap gap-1.5">
+                            {["1000", "2500", "5000", "10000"].map((v) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    onClick={() => setFundNaira(v)}
+                                    className={`px-3 py-1.5 rounded-lg border text-xs font-black ${
+                                        fundNaira === v ? "bg-primary text-primary-foreground border-primary" : "bg-muted/40"
+                                    }`}
+                                >
+                                    ₦{Number(v).toLocaleString()}
+                                </button>
+                            ))}
                         </div>
-                        <form onSubmit={handleFundSingle} className="space-y-3">
-                            <div className="flex flex-wrap gap-1.5">
-                                {["1000", "2500", "5000", "10000"].map((v) => (
-                                    <button
-                                        key={v}
-                                        type="button"
-                                        onClick={() => setFundNaira(v)}
-                                        className={`px-3 py-1.5 rounded-lg border text-xs font-black ${
-                                            fundNaira === v ? "bg-primary text-primary-foreground border-primary" : "bg-muted/40"
-                                        }`}
-                                    >
-                                        ₦{Number(v).toLocaleString()}
-                                    </button>
-                                ))}
-                            </div>
-                            <Input required type="number" min="100" value={fundNaira} onChange={(e) => setFundNaira(e.target.value)} className="h-11 text-lg font-black" />
-                            <div className="flex justify-end gap-2">
-                                <Button type="button" variant="outline" onClick={() => setFundChild(null)}>Cancel</Button>
-                                <Button type="submit" disabled={busyId !== null}>Send Pocket Money</Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        <Input required type="number" min="100" value={fundNaira} onChange={(e) => setFundNaira(e.target.value)} className="h-11 text-lg font-black" />
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setFundChild(null)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId !== null}>Send Pocket Money</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
             )}
 
             {showBulkFund && (
-                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h3 className="text-base font-black">Bulk Fund All {children.length} Children</h3>
-                                <p className="text-xs text-muted-foreground">
-                                    Send equal pocket money allowance to all linked children in one step.
-                                </p>
-                            </div>
-                            <button type="button" onClick={() => setShowBulkFund(false)} className="p-1 rounded-lg hover:bg-muted">
-                                <X className="h-4 w-4" />
-                            </button>
+                <SchoolModal
+                    title={`Bulk Fund All ${children.length} Children`}
+                    subtitle="Send equal pocket money allowance to all linked children in one step."
+                    onClose={() => setShowBulkFund(false)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handleBulkFundAll} className="space-y-3">
+                        <div>
+                            <label className="text-xs font-bold">Amount Per Child (₦)</label>
+                            <Input required type="number" min="100" value={bulkPerChildNaira} onChange={(e) => setBulkPerChildNaira(e.target.value)} className="mt-1 h-10 text-base font-black" />
+                            <p className="text-[11px] text-muted-foreground mt-1">
+                                Total debit from {activeMainAcc?.account_number}:{" "}
+                                <strong>₦{(Number(bulkPerChildNaira || 0) * children.length).toLocaleString()}</strong>
+                            </p>
                         </div>
-                        <form onSubmit={handleBulkFundAll} className="space-y-3">
-                            <div>
-                                <label className="text-xs font-bold">Amount Per Child (₦)</label>
-                                <Input required type="number" min="100" value={bulkPerChildNaira} onChange={(e) => setBulkPerChildNaira(e.target.value)} className="mt-1 h-10 text-base font-black" />
-                                <p className="text-[11px] text-muted-foreground mt-1">
-                                    Total debit from {activeMainAcc?.account_number}:{" "}
-                                    <strong>₦{(Number(bulkPerChildNaira || 0) * children.length).toLocaleString()}</strong>
-                                </p>
-                            </div>
-                            <div className="flex justify-end gap-2">
-                                <Button type="button" variant="outline" onClick={() => setShowBulkFund(false)}>Cancel</Button>
-                                <Button type="submit" disabled={busyId === "bulk_fund"}>Disburse Allowances</Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setShowBulkFund(false)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId === "bulk_fund"}>Disburse Allowances</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
             )}
 
             {controlChild && (
-                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl space-y-4">
-                        <div className="flex items-start justify-between gap-2">
+                <SchoolModal
+                    title={`Limits & PIN · ${controlChild.first_name}`}
+                    subtitle="Protect campus taps with daily limits & 4-digit PIN rules."
+                    onClose={() => setControlChild(null)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handleSaveControls} className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
                             <div>
-                                <h3 className="text-base font-black">Limits & PIN · {controlChild.first_name}</h3>
-                                <p className="text-xs text-muted-foreground">Protect campus taps with daily limits & 4-digit PIN rules.</p>
+                                <label className="text-[11px] font-bold">Daily Spend Cap (₦)</label>
+                                <Input type="number" value={ctrlForm.dailyLimitNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, dailyLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                            <button type="button" onClick={() => setControlChild(null)} className="p-1 rounded-lg hover:bg-muted">
-                                <X className="h-4 w-4" />
-                            </button>
+                            <div>
+                                <label className="text-[11px] font-bold">Per-Purchase Cap (₦)</label>
+                                <Input type="number" value={ctrlForm.perTxLimitNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, perTxLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
+                            </div>
                         </div>
-                        <form onSubmit={handleSaveControls} className="space-y-3">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-[11px] font-bold">Daily Spend Cap (₦)</label>
-                                    <Input type="number" value={ctrlForm.dailyLimitNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, dailyLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
-                                <div>
-                                    <label className="text-[11px] font-bold">Per-Purchase Cap (₦)</label>
-                                    <Input type="number" value={ctrlForm.perTxLimitNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, perTxLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-[11px] font-bold">Require PIN Above (₦)</label>
+                                <Input type="number" value={ctrlForm.pinThresholdNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, pinThresholdNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-[11px] font-bold">Require PIN Above (₦)</label>
-                                    <Input type="number" value={ctrlForm.pinThresholdNaira} onChange={(e) => setCtrlForm((p) => ({ ...p, pinThresholdNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
-                                <div>
-                                    <label className="text-[11px] font-bold">New 4-Digit PIN</label>
-                                    <Input maxLength={4} value={ctrlForm.newPin} onChange={(e) => setCtrlForm((p) => ({ ...p, newPin: e.target.value.replace(/\D/g, "").slice(0, 4) }))} placeholder="Keep current" className="mt-1 h-9 text-xs font-mono" />
-                                </div>
+                            <div>
+                                <label className="text-[11px] font-bold">New 4-Digit PIN</label>
+                                <Input maxLength={4} value={ctrlForm.newPin} onChange={(e) => setCtrlForm((p) => ({ ...p, newPin: e.target.value.replace(/\D/g, "").slice(0, 4) }))} placeholder="Keep current" className="mt-1 h-9 text-xs font-mono" />
                             </div>
-                            <div className="flex justify-end gap-2 pt-1">
-                                <Button type="button" variant="outline" onClick={() => setControlChild(null)}>Cancel</Button>
-                                <Button type="submit" disabled={busyId !== null}>Save Controls</Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setControlChild(null)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId !== null}>Save Controls</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
             )}
 
             {payInvoice && (
-                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h3 className="text-base font-black">Pay School Fees · {payInvoice.first_name}</h3>
-                                <p className="text-xs text-muted-foreground">
-                                    {payInvoice.school_name} · Direct MFB Settlement ({payInvoice.settlement_nuban})
-                                </p>
-                            </div>
-                            <button type="button" onClick={() => setPayInvoice(null)} className="p-1 rounded-lg hover:bg-muted">
-                                <X className="h-4 w-4" />
-                            </button>
+                <SchoolModal
+                    title={`Pay School Fees · ${payInvoice.first_name}`}
+                    subtitle={`${payInvoice.school_name} · Direct MFB Settlement (${payInvoice.settlement_nuban})`}
+                    onClose={() => setPayInvoice(null)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handlePayFee} className="space-y-3">
+                        <div>
+                            <label className="text-xs font-bold">Amount to Pay Now (₦ — full or installment)</label>
+                            <Input required type="number" min="100" value={payNaira} onChange={(e) => setPayNaira(e.target.value)} className="mt-1 h-11 text-lg font-black" />
                         </div>
-                        <form onSubmit={handlePayFee} className="space-y-3">
-                            <div>
-                                <label className="text-xs font-bold">Amount to Pay Now (₦ — full or installment)</label>
-                                <Input required type="number" min="100" value={payNaira} onChange={(e) => setPayNaira(e.target.value)} className="mt-1 h-11 text-lg font-black" />
-                            </div>
-                            <div className="flex justify-end gap-2">
-                                <Button type="button" variant="outline" onClick={() => setPayInvoice(null)}>Cancel</Button>
-                                <Button type="submit" disabled={busyId !== null}>Confirm Fee Payment</Button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setPayInvoice(null)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId !== null}>Confirm Fee Payment</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
             )}
 
             {showAddChild && (
-                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-                    <div className="w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h3 className="text-base font-black">Enroll Child & Issue NFC Pocket Card</h3>
-                                <p className="text-xs text-muted-foreground">Opens a dedicated student sub-account linked to your main MFB account.</p>
-                            </div>
-                            <button type="button" onClick={() => setShowAddChild(false)} className="p-1 rounded-lg hover:bg-muted">
-                                <X className="h-4 w-4" />
-                            </button>
+                <SchoolModal
+                    title="Enroll Child & Issue NFC Pocket Card"
+                    subtitle="Opens a dedicated student sub-account linked to your main MFB account."
+                    onClose={() => setShowAddChild(false)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handleAddChild} className="space-y-3">
+                        <div>
+                            <label className="text-[11px] font-bold">School *</label>
+                            <select required value={addChildForm.schoolId} onChange={(e) => setAddChildForm((p) => ({ ...p, schoolId: e.target.value }))} className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold">
+                                {schools.map((s) => (
+                                    <option key={s.id} value={s.id}>{s.name}</option>
+                                ))}
+                            </select>
                         </div>
-                        <form onSubmit={handleAddChild} className="space-y-3">
+                        <div className="grid grid-cols-2 gap-3">
                             <div>
-                                <label className="text-[11px] font-bold">School *</label>
-                                <select required value={addChildForm.schoolId} onChange={(e) => setAddChildForm((p) => ({ ...p, schoolId: e.target.value }))} className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold">
-                                    {schools.map((s) => (
-                                        <option key={s.id} value={s.id}>{s.name}</option>
-                                    ))}
-                                </select>
+                                <label className="text-[11px] font-bold">First Name *</label>
+                                <Input required value={addChildForm.firstName} onChange={(e) => setAddChildForm((p) => ({ ...p, firstName: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-[11px] font-bold">First Name *</label>
-                                    <Input required value={addChildForm.firstName} onChange={(e) => setAddChildForm((p) => ({ ...p, firstName: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
-                                <div>
-                                    <label className="text-[11px] font-bold">Last Name *</label>
-                                    <Input required value={addChildForm.lastName} onChange={(e) => setAddChildForm((p) => ({ ...p, lastName: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
+                            <div>
+                                <label className="text-[11px] font-bold">Last Name *</label>
+                                <Input required value={addChildForm.lastName} onChange={(e) => setAddChildForm((p) => ({ ...p, lastName: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <div>
-                                    <label className="text-[11px] font-bold">Class</label>
-                                    <Input required value={addChildForm.classGrade} onChange={(e) => setAddChildForm((p) => ({ ...p, classGrade: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
-                                <div>
-                                    <label className="text-[11px] font-bold">Daily Cap (₦)</label>
-                                    <Input type="number" value={addChildForm.dailyLimitNaira} onChange={(e) => setAddChildForm((p) => ({ ...p, dailyLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
-                                <div>
-                                    <label className="text-[11px] font-bold">Start Fund (₦)</label>
-                                    <Input type="number" value={addChildForm.initialFundingNaira} onChange={(e) => setAddChildForm((p) => ({ ...p, initialFundingNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
-                                </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                            <div>
+                                <label className="text-[11px] font-bold">Class</label>
+                                <Input required value={addChildForm.classGrade} onChange={(e) => setAddChildForm((p) => ({ ...p, classGrade: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                            <div className="flex justify-end gap-2 pt-1">
-                                <Button type="button" variant="outline" onClick={() => setShowAddChild(false)}>Cancel</Button>
-                                <Button type="submit" disabled={busyId === "add_child"}>Open Sub-Account & NFC Card</Button>
+                            <div>
+                                <label className="text-[11px] font-bold">Daily Cap (₦)</label>
+                                <Input type="number" value={addChildForm.dailyLimitNaira} onChange={(e) => setAddChildForm((p) => ({ ...p, dailyLimitNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
                             </div>
-                        </form>
-                    </div>
-                </div>
+                            <div>
+                                <label className="text-[11px] font-bold">Start Fund (₦)</label>
+                                <Input type="number" value={addChildForm.initialFundingNaira} onChange={(e) => setAddChildForm((p) => ({ ...p, initialFundingNaira: e.target.value }))} className="mt-1 h-9 text-xs" />
+                            </div>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setShowAddChild(false)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId === "add_child"}>Open Sub-Account & NFC Card</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
+            )}
+
+            {replaceTagChild && (
+                <SchoolModal
+                    title={`Replace NFC Card / Tag · ${replaceTagChild.first_name}`}
+                    subtitle="Revokes the lost tag of the same type and immediately issues a signed replacement."
+                    onClose={() => setReplaceTagChild(null)}
+                    maxWidth="md"
+                >
+                    <form onSubmit={handleReplaceChildTag} className="space-y-3">
+                        <div>
+                            <label className="text-[11px] font-bold">Replacement Form Factor</label>
+                            <select
+                                value={replaceTagType}
+                                onChange={(e) => setReplaceTagType(e.target.value)}
+                                className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold"
+                            >
+                                <option value="nfc_card">Contactless NFC Smart Card</option>
+                                <option value="nfc_wristband">NFC Silicone Wristband</option>
+                                <option value="rfid_tag">RFID Keyfob Tag</option>
+                                <option value="qr_badge">Signed Digital QR Badge</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="text-[11px] font-bold">Custom Hardware UID (Optional)</label>
+                            <Input
+                                value={replaceTagUid}
+                                onChange={(e) => setReplaceTagUid(e.target.value)}
+                                placeholder="Leave blank to auto-generate ISO 14443A UID"
+                                className="mt-1 h-9 text-xs font-mono"
+                            />
+                        </div>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Button type="button" variant="outline" onClick={() => setReplaceTagChild(null)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId !== null}>Revoke Old & Issue New Tag</Button>
+                        </div>
+                    </form>
+                </SchoolModal>
             )}
         </div>
     )

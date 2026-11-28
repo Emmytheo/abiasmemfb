@@ -196,6 +196,57 @@ async function ensureSchema(client) {
             metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        CREATE TABLE IF NOT EXISTS public.bs_school_memberships (
+            id BIGSERIAL PRIMARY KEY,
+            persona_key TEXT NOT NULL UNIQUE,
+            user_id TEXT,
+            display_name TEXT NOT NULL,
+            email TEXT,
+            phone TEXT,
+            office_role TEXT NOT NULL,
+            office_title TEXT NOT NULL,
+            school_id BIGINT REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+            shop_id BIGINT REFERENCES public.bs_school_shops(id) ON DELETE CASCADE,
+            student_id BIGINT REFERENCES public.bs_school_students(id) ON DELETE CASCADE,
+            permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+            is_demo_persona BOOLEAN NOT NULL DEFAULT FALSE,
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS public.bs_school_payouts (
+            id BIGSERIAL PRIMARY KEY,
+            reference TEXT NOT NULL UNIQUE,
+            entity_type TEXT NOT NULL,
+            school_id BIGINT NOT NULL REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+            shop_id BIGINT REFERENCES public.bs_school_shops(id) ON DELETE SET NULL,
+            source_account_id INTEGER NOT NULL,
+            source_nuban TEXT NOT NULL,
+            destination_bank TEXT NOT NULL,
+            destination_account TEXT NOT NULL,
+            destination_name TEXT NOT NULL,
+            amount_kobo BIGINT NOT NULL,
+            narration TEXT,
+            gl_journal_ref TEXT,
+            status TEXT NOT NULL DEFAULT 'settled',
+            requested_by_name TEXT,
+            requested_by_email TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS public.bs_student_welfare_notes (
+            id BIGSERIAL PRIMARY KEY,
+            school_id BIGINT NOT NULL REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+            student_id BIGINT NOT NULL REFERENCES public.bs_school_students(id) ON DELETE CASCADE,
+            note_type TEXT NOT NULL DEFAULT 'feeding',
+            severity TEXT NOT NULL DEFAULT 'info',
+            message TEXT NOT NULL,
+            recorded_by_name TEXT NOT NULL,
+            recorded_by_role TEXT NOT NULL DEFAULT 'school_welfare',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
     `)
 }
 
@@ -898,6 +949,69 @@ async function run() {
             }
         }
 
+        // 6. Seed 14 Multi-Stakeholder Office Personas across EVERY role (Bank Superadmin, Bank Staff, Principal, Bursar, Registrar, Welfare Matron, Shop Owners, Cashiers, Parents, Students)
+        const personasSpec = [
+            // Bank Offices
+            { key: "bank_superadmin_hq", userId: null, name: "Bank Superadmin (HQ)", email: "superadmin@banksuite.mfb", role: "bank_superadmin", title: "Head of Institutional Banking", school: null, shop: null, student: null },
+            { key: "bank_staff_amaka", userId: null, name: "Mrs. Amaka Osei", email: "amaka.osei@banksuite.mfb", role: "bank_staff", title: "School Relationship Officer (MFB Staff)", school: "AMIA", shop: null, student: null },
+            // School Management & Related Offices (AMIA & NCSS)
+            { key: "amia_principal", userId: null, name: "Dr. Emeka Eze", email: "principal@abiamodel.edu.ng", role: "school_principal", title: "Principal / School Director", school: "AMIA", shop: null, student: null },
+            { key: "amia_bursar", userId: null, name: "Mr. Chibuzo Nwankwo", email: "bursar@abiamodel.edu.ng", role: "school_bursar", title: "Chief School Bursar", school: "AMIA", shop: null, student: null },
+            { key: "amia_registrar", userId: null, name: "Mrs. Obiageli Umeh", email: "registrar@abiamodel.edu.ng", role: "school_registrar", title: "Academic Registrar & Smart ID Desk", school: "AMIA", shop: null, student: null },
+            { key: "amia_welfare", userId: null, name: "Matron Grace Okonkwo", email: "welfare@abiamodel.edu.ng", role: "school_welfare", title: "School Matron · Nutrition & Sickbay", school: "AMIA", shop: null, student: null },
+            { key: "ncss_bursar", userId: null, name: "Cdr. B. Danjuma", email: "bursary@navalcommandss.edu.ng", role: "school_bursar", title: "Command Bursar & Paymaster", school: "NCSS", shop: null, student: null },
+            // Campus Shop Owners & POS Cashiers
+            { key: "shop_owner_dining", userId: null, name: "Mrs. Ngozi Okafor", email: "dining@abiamodel.edu.ng", role: "shop_owner", title: "Proprietor · Emerald Dining Hall", school: "AMIA", shop: "AMIA-FED-101", student: null },
+            { key: "shop_owner_snacks", userId: null, name: "Mr. Emeka Nwankwo", email: "crunchbox@abiamodel.edu.ng", role: "shop_owner", title: "Owner · CrunchBox Tuckshop", school: "AMIA", shop: "AMIA-SNK-102", student: null },
+            { key: "shop_cashier_dining", userId: null, name: "Chinedu Ibe", email: "cashier1@abiamodel.edu.ng", role: "shop_cashier", title: "POS Shift Cashier · Dining Hall", school: "AMIA", shop: "AMIA-FED-101", student: null },
+            // Parents & Students
+            { key: "parent_chidi", userId: String(p1.user_id), name: p1.holder_name || "Chidi Mgbara", email: p1.email || "chidi.mgbara@gmail.com", role: "parent", title: "Parent / Guardian (3 Children)", school: "AMIA", shop: null, student: null },
+            { key: "student_chisom", userId: null, name: "Chisom Mgbara", email: null, role: "student", title: "Student · JSS 2 (AMIA)", school: "AMIA", shop: null, student: "AMIA/2026/1041" },
+            { key: "student_kamsi", userId: null, name: "Kamsi Mgbara", email: null, role: "student", title: "Student · Primary 5 (Snacks Blocked)", school: "AMIA", shop: null, student: "AMIA/2026/1042" },
+            { key: "student_somto", userId: null, name: "Somto Mgbara", email: null, role: "student", title: "Student · SS 1 (NCSS)", school: "NCSS", shop: null, student: "NCSS/2026/2088" },
+        ]
+
+        for (const pr of personasSpec) {
+            await client.query(
+                `INSERT INTO public.bs_school_memberships (
+                    persona_key, user_id, display_name, email, office_role, office_title,
+                    school_id, shop_id, student_id, is_demo_persona, status
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,'active')
+                 ON CONFLICT (persona_key) DO UPDATE SET display_name = EXCLUDED.display_name, office_title = EXCLUDED.office_title, updated_at = NOW()`,
+                [
+                    pr.key,
+                    pr.userId,
+                    pr.name,
+                    pr.email,
+                    pr.role,
+                    pr.title,
+                    pr.school ? schoolIds[pr.school] : null,
+                    pr.shop ? shopMap[pr.shop] : null,
+                    pr.student ? studentMap[pr.student]?.id || null : null,
+                ]
+            )
+        }
+
+        // 7. Seed School Welfare / Nutrition / Dietary Notes
+        const existingNotes = await client.query(`SELECT COUNT(*)::int AS c FROM public.bs_student_welfare_notes`)
+        if (existingNotes.rows[0].c === 0) {
+            const notes = [
+                { adm: "AMIA/2026/1042", type: "dietary", sev: "caution", msg: "Parent requested zero sugary snacks during school hours — CrunchBox category blocked on NFC wristband.", by: "Matron Grace Okonkwo" },
+                { adm: "AMIA/2026/1041", type: "feeding", sev: "info", msg: "Balanced lunch confirmed at Emerald Dining Hall (Jollof Rice & Grilled Chicken + water).", by: "Matron Grace Okonkwo" },
+                { adm: "AMIA/2026/1115", type: "parent_alert", sev: "urgent", msg: "Student reported misplaced NFC card at assembly; card frozen pending parent reissue.", by: "Mrs. Obiageli Umeh" },
+                { adm: "NCSS/2026/2088", type: "health", sev: "info", msg: "Routine midday hydration check completed after inter-house track practice.", by: "Sickbay Nurse Desk" },
+            ]
+            for (const n of notes) {
+                const st = studentMap[n.adm]
+                if (!st) continue
+                await client.query(
+                    `INSERT INTO public.bs_student_welfare_notes (school_id, student_id, note_type, severity, message, recorded_by_name, recorded_by_role)
+                     VALUES ($1,$2,$3,$4,$5,$6,'school_welfare')`,
+                    [st.schoolId, st.id, n.type, n.sev, n.msg, n.by]
+                )
+            }
+        }
+
         await client.query("COMMIT")
 
         // Print verification counts
@@ -909,7 +1023,9 @@ async function run() {
                 (SELECT COUNT(*)::int FROM public.bs_student_credentials) AS nfc_credentials,
                 (SELECT COUNT(*)::int FROM public.bs_school_fee_invoices) AS fee_invoices,
                 (SELECT COUNT(*)::int FROM public.bs_school_shops) AS campus_shops,
-                (SELECT COUNT(*)::int FROM public.bs_school_transactions) AS school_transactions
+                (SELECT COUNT(*)::int FROM public.bs_school_transactions) AS school_transactions,
+                (SELECT COUNT(*)::int FROM public.bs_school_memberships) AS stakeholder_personas,
+                (SELECT COUNT(*)::int FROM public.bs_student_welfare_notes) AS welfare_notes
         `)
         console.log("✅ School Manager live DB seeded successfully!")
         console.log("Row counts:", JSON.stringify(counts.rows[0], null, 2))

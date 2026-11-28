@@ -1,9 +1,18 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { User, Building2, Users, Globe, ShieldAlert } from "lucide-react";
+import { User, Building2, Users, Globe, ShieldAlert, GraduationCap, Store, CreditCard } from "lucide-react";
 
-export type ScopeType = "personal" | "business" | "coop" | "global" | "branch" | "support";
+export type ScopeType =
+  | "personal"
+  | "business"
+  | "coop"
+  | "school_office"
+  | "campus_vendor"
+  | "student"
+  | "global"
+  | "branch"
+  | "support";
 export type ScopeId = string;
 
 export interface Scope {
@@ -13,15 +22,41 @@ export interface Scope {
   description: string;
   icon: any;
   role?: string;
+  defaultHref?: string;
 }
 
 const DEFAULT_CLIENT_SCOPES: Scope[] = [
   {
     id: "personal",
     type: "personal",
-    name: "Personal Banking",
-    description: "Individual accounts & cards",
+    name: "Personal & Family Banking",
+    description: "Accounts, cards & kids pocket hub",
     icon: User,
+    defaultHref: "/client-dashboard",
+  },
+  {
+    id: "school_office",
+    type: "school_office",
+    name: "School Management Offices",
+    description: "Principal, Bursar, Registrar & Welfare",
+    icon: GraduationCap,
+    defaultHref: "/school-office",
+  },
+  {
+    id: "campus_vendor",
+    type: "campus_vendor",
+    name: "Campus Shop Merchant",
+    description: "Shop POS, menu catalog & settlements",
+    icon: Store,
+    defaultHref: "/campus-vendor",
+  },
+  {
+    id: "student",
+    type: "student",
+    name: "Student Pocket Pass",
+    description: "Kid-safe QR/NFC pass & allowance",
+    icon: CreditCard,
+    defaultHref: "/student-portal",
   },
   {
     id: "business",
@@ -29,6 +64,7 @@ const DEFAULT_CLIENT_SCOPES: Scope[] = [
     name: "Business & Merchant Suite",
     description: "Corporate accounts, APIs & payroll",
     icon: Building2,
+    defaultHref: "/client-dashboard",
   },
   {
     id: "coop",
@@ -36,6 +72,7 @@ const DEFAULT_CLIENT_SCOPES: Scope[] = [
     name: "Digital Esusu Admin",
     description: "Rotational thrift & union cycles",
     icon: Users,
+    defaultHref: "/esusu",
   },
 ];
 
@@ -44,15 +81,17 @@ const DEFAULT_ADMIN_SCOPES: Scope[] = [
     id: "global",
     type: "global",
     name: "Global HQ",
-    description: "Master Admin Console",
+    description: "Master Superadmin Console",
     icon: Globe,
+    defaultHref: "/dashboard",
   },
   {
     id: "branch",
     type: "branch",
-    name: "Main Branch",
-    description: "Branch Operations & Teller",
+    name: "Branch & School Ops Staff",
+    description: "Teller, OTC Collections & NFC Desk",
     icon: Building2,
+    defaultHref: "/dashboard/schools",
   },
   {
     id: "support",
@@ -60,6 +99,7 @@ const DEFAULT_ADMIN_SCOPES: Scope[] = [
     name: "IT Support",
     description: "System diagnostics & Helpdesk",
     icon: ShieldAlert,
+    defaultHref: "/dashboard",
   },
 ];
 

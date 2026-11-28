@@ -19,6 +19,10 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
+import {
+    getSchoolGradientStyle,
+    getAvatarGradientStyle,
+} from "@/components/banking/school-manager/school-gradients"
 
 export interface StudentCardData {
     studentId: number
@@ -198,8 +202,9 @@ export function StudentNfcCard({
             <motion.div
                 layout
                 whileHover={{ y: -2 }}
-                className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${accent} text-white shadow-xl border border-white/15 select-none ${
-                    compact ? "p-4" : "p-5"
+                style={getSchoolGradientStyle(data.schoolAccent)}
+                className={`relative overflow-hidden rounded-2xl text-white shadow-xl border border-white/15 select-none ${
+                    compact ? "p-4" : "p-4 sm:p-5"
                 }`}
             >
                 {/* Ambient holographic sheen */}
@@ -283,12 +288,11 @@ export function StudentNfcCard({
                         </div>
 
                         {/* Middle row: EMV Gold Chip + Student Identity */}
-                        <div className="flex items-center gap-3.5">
+                        <div className="flex items-center gap-3">
                             {/* Metallic Chip + Avatar */}
                             <div
-                                className={`h-12 w-12 rounded-2xl bg-gradient-to-br ${
-                                    data.avatarColor || "from-white/30 to-white/10"
-                                } border-2 border-white/40 shadow-lg flex items-center justify-center text-base font-black shrink-0`}
+                                style={getAvatarGradientStyle(data.avatarColor)}
+                                className="h-11 w-11 sm:h-12 sm:w-12 rounded-2xl border-2 border-white/40 shadow-lg flex items-center justify-center text-sm sm:text-base font-black shrink-0"
                             >
                                 {initials}
                             </div>
@@ -354,21 +358,21 @@ export function StudentNfcCard({
                             </button>
                         </div>
 
-                        <div className="flex items-center gap-4">
+                        <div className="flex flex-col xs:flex-row sm:flex-row items-start sm:items-center gap-3.5">
                             <div className="shrink-0">
-                                <StudentQrSvg token={cred?.signed_qr_token || data.admissionNumber} size={88} />
+                                <StudentQrSvg token={cred?.signed_qr_token || data.admissionNumber} size={84} />
                             </div>
-                            <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+                            <div className="min-w-0 w-full flex-1 space-y-1.5 text-xs">
                                 <div>
                                     <p className="text-[9px] uppercase tracking-wider text-white/65 font-bold">NFC / RFID Tag UID</p>
-                                    <div className="flex items-center gap-1.5">
-                                        <code className="text-[11px] font-mono font-bold text-amber-200 truncate">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                        <code className="text-[11px] font-mono font-bold text-amber-200 break-all">
                                             {cred?.tag_uid || "Not Bound"}
                                         </code>
                                         <button
                                             type="button"
                                             onClick={handleCopyUid}
-                                            className="p-1 rounded bg-white/15 hover:bg-white/25"
+                                            className="p-1 rounded bg-white/15 hover:bg-white/25 shrink-0"
                                             title="Copy UID"
                                         >
                                             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -377,9 +381,9 @@ export function StudentNfcCard({
                                 </div>
                                 <div>
                                     <p className="text-[9px] uppercase tracking-wider text-white/65 font-bold">Card Serial</p>
-                                    <p className="text-[11px] font-mono font-bold truncate">{cred?.card_serial || "—"}</p>
+                                    <p className="text-[11px] font-mono font-bold break-all">{cred?.card_serial || "—"}</p>
                                 </div>
-                                <div className="flex items-center gap-2 text-[10px] text-white/80">
+                                <div className="flex flex-wrap items-center gap-2 text-[10px] text-white/80">
                                     <span>Taps: <strong>{cred?.tap_count ?? 0}</strong></span>
                                     <span>·</span>
                                     <span className="uppercase font-bold text-emerald-200">{cred?.status || "active"}</span>

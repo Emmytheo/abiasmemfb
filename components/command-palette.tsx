@@ -23,6 +23,8 @@ import {
     ArrowRight,
     Sparkles,
     X,
+    GraduationCap,
+    Store,
 } from "lucide-react"
 import { useBankProfile } from "@/context/bank-profile-context"
 import type { ModuleKey } from "@/lib/banking/bank-profiles"
@@ -44,6 +46,8 @@ const ADMIN_COMMANDS: CommandItem[] = [
     { id: "adm-approvals", label: "Maker-Checker Approvals Queue", hint: "Review dual-control items & funding requests", href: "/dashboard/operations?tab=approvals", group: "Command & Ops", icon: ShieldCheck, keywords: "approve checker funding verify" },
     { id: "adm-recon", label: "Trial Balance & Reconciliation", hint: "Run live SQL asset vs liability checks", href: "/dashboard/operations?tab=reconciliation", group: "Command & Ops", icon: RefreshCw, keywords: "balance ledger trial recon" },
     { id: "adm-audit", label: "Immutable Audit Trail (CSV)", hint: "Inspect & export all admin mutations", href: "/dashboard/operations?tab=audit", group: "Command & Ops", icon: FileText, keywords: "logs security compliance cbn" },
+    { id: "adm-schools", label: "School Manager & Campus Banking", hint: "Schools, parent-child pocket sub-accounts, tuition & NFC tags", href: "/dashboard/schools", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "school student pocket money tuition fees nfc rfid" },
+    { id: "adm-school-pos", label: "Campus Shop POS Terminal", hint: "Contactless NFC/RFID billing for school cafeterias & shops", href: "/dashboard/schools/pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "campus pos cafeteria tuckshop snacks nfc tap" },
     { id: "adm-copteller", label: "Copteller Cooperative Bridge", hint: "Live cooperatives, HP loans & CBN returns", href: "/dashboard/copteller", group: "Digital Hub", icon: Globe, moduleKey: "coptellerBridge", keywords: "coop union copteller hire purchase" },
     { id: "adm-esusu", label: "Esusu Cooperatives Admin", hint: "Manage rotational thrift cycles & payouts", href: "/dashboard/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", keywords: "ajo thrift savings" },
     { id: "adm-agency", label: "POS Agency Fleet & Commissions", hint: "Approve POS terminals & agent splits", href: "/dashboard/agency", group: "Digital Hub", icon: Landmark, moduleKey: "agencyPos", keywords: "pos terminal agent" },
@@ -63,6 +67,11 @@ const CLIENT_COMMANDS: CommandItem[] = [
     { id: "cli-transfer", label: "Transfer Funds", hint: "Instant intra-bank & inter-bank transfers", href: "/client-dashboard/transfers", group: "Banking", icon: Send, keywords: "send money nip" },
     { id: "cli-txs", label: "Transaction History", hint: "Receipts & statement audit log", href: "/client-dashboard/transactions", group: "Banking", icon: Receipt, keywords: "history statement" },
     { id: "cli-standing", label: "Standing Orders", hint: "Automated recurring transfers", href: "/client-dashboard/standing-orders", group: "Banking", icon: RefreshCw, keywords: "recurring schedule" },
+    { id: "cli-schools", label: "Family & School Manager", hint: "Kids pocket sub-accounts, NFC cards & school fees", href: "/school-manager", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "school children pocket money allowance fees nfc" },
+    { id: "cli-school-office", label: "School Management & Offices", hint: "Principal, Bursar, Registrar & Welfare/Feeding desks", href: "/school-office", group: "Digital Hub", icon: Building2, moduleKey: "schoolCollections", keywords: "principal bursar registrar matron welfare school office" },
+    { id: "cli-campus-vendor", label: "Campus Shop Owner Portal", hint: "Shop settlement NUBAN, live menu catalog, refunds & cashiers", href: "/campus-vendor", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "vendor cafeteria tuckshop bookshop catalog refund" },
+    { id: "cli-student-pass", label: "Student Pocket Companion", hint: "Kid-safe digital QR/NFC pass, allowance meter & self-freeze", href: "/student-portal", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "student child pass qr balance pin freeze" },
+    { id: "cli-school-pos", label: "Campus Shop POS", hint: "Tap student NFC card or QR pass at school shops", href: "/school-pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "campus shop pos cafeteria snacks nfc" },
     { id: "cli-cards", label: "Smart Cards", hint: "Issue virtual cards, freeze & daily caps", href: "/my-cards", group: "Digital Hub", icon: CreditCard, moduleKey: "smartCards", keywords: "atm pos visa verve pin" },
     { id: "cli-esusu", label: "Digital Esusu & Savings Vaults", hint: "Personal Ajo goals & cooperative rotations", href: "/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", keywords: "ajo thrift savings" },
     { id: "cli-invoices", label: "SME Invoices & Billing", hint: "Create, share & settle business invoices", href: "/client-dashboard/invoices", group: "Business & Merchant", icon: Receipt, moduleKey: "merchantApiAndPayroll", keywords: "billing client invoice" },

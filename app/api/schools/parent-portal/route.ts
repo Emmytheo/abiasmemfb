@@ -9,7 +9,13 @@ export async function GET(req: NextRequest) {
     if (auth instanceof NextResponse) return auth
 
     try {
-        const snapshot = await getParentSchoolPortalSnapshot(auth.userId)
+        const requestedParentId = auth.isAdmin
+            ? req.nextUrl.searchParams.get("parent_user_id") || undefined
+            : undefined
+        const snapshot = await getParentSchoolPortalSnapshot(auth.userId, {
+            isAdmin: auth.isAdmin,
+            overrideParentUserId: requestedParentId,
+        })
         return NextResponse.json({ success: true, ...snapshot })
     } catch (err: any) {
         console.error("[GET /api/schools/parent-portal]", err)

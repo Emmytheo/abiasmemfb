@@ -357,10 +357,88 @@ export function ClientSidebar({
             ];
         }
 
+        if (activeScope.type === "school_office") {
+            return [
+                {
+                    title: "School Management Offices",
+                    minRole: "user",
+                    items: [
+                        { title: "Principal / Executive", url: "/school-office?desk=executive", icon: Building2 },
+                        { title: "Bursary & Accounts", url: "/school-office?desk=bursar", icon: Briefcase },
+                        { title: "Registrar & NFC IDs", url: "/school-office?desk=registrar", icon: ShieldCheck },
+                        { title: "Welfare & Feeding Desk", url: "/school-office?desk=welfare", icon: Activity },
+                    ],
+                },
+                {
+                    title: "Campus Cashless Operations",
+                    minRole: "user",
+                    items: [
+                        { title: "Campus Shop Merchant Hub", url: "/campus-vendor", icon: Store },
+                        { title: "Campus Shop POS", url: "/school-pos", icon: Smartphone },
+                        { title: "Parent Family Portal", url: "/school-manager", icon: GraduationCap },
+                    ],
+                },
+                {
+                    title: "Support & Settings",
+                    minRole: "user",
+                    items: [
+                        { title: "My Profile", url: "/client-dashboard/profile", icon: User },
+                        { title: "Preferences", url: "/settings", icon: Settings },
+                    ],
+                },
+            ];
+        }
+
+        if (activeScope.type === "campus_vendor") {
+            return [
+                {
+                    title: "Campus Shop Operations",
+                    minRole: "user",
+                    items: [
+                        { title: "Vendor Merchant Hub", url: "/campus-vendor", icon: Store },
+                        { title: "Live Shop POS Terminal", url: "/school-pos", icon: Smartphone },
+                        { title: "School Management Offices", url: "/school-office", icon: Building2 },
+                    ],
+                },
+                {
+                    title: "Support & Settings",
+                    minRole: "user",
+                    items: [
+                        { title: "My Profile", url: "/client-dashboard/profile", icon: User },
+                        { title: "Preferences", url: "/settings", icon: Settings },
+                    ],
+                },
+            ];
+        }
+
+        if (activeScope.type === "student") {
+            return [
+                {
+                    title: "Student Pocket Companion",
+                    minRole: "user",
+                    items: [
+                        { title: "My Pocket Pass & QR", url: "/student-portal", icon: GraduationCap },
+                        { title: "Campus Shop POS", url: "/school-pos", icon: Store },
+                        { title: "Parent Family Hub", url: "/school-manager", icon: Users },
+                    ],
+                },
+                {
+                    title: "Support & Settings",
+                    minRole: "user",
+                    items: [
+                        { title: "My Profile", url: "/client-dashboard/profile", icon: User },
+                    ],
+                },
+            ];
+        }
+
         const digitalHubItems = [
             ...(mods.schoolCollections ? [
                 { title: "Family & School Hub", url: "/school-manager", icon: GraduationCap },
-                { title: "Campus Shop POS", url: "/school-pos", icon: Store },
+                { title: "School Offices", url: "/school-office", icon: Building2 },
+                { title: "Campus Shop Hub", url: "/campus-vendor", icon: Store },
+                { title: "Student Pocket Pass", url: "/student-portal", icon: CreditCard },
+                { title: "Campus Shop POS", url: "/school-pos", icon: Smartphone },
             ] : []),
             ...(mods.smartCards ? [{ title: "Smart Cards", url: "/my-cards", icon: CreditCard }] : []),
             ...(mods.cooperativeEsusu ? [{ title: "Target Vaults", url: "/esusu", icon: Users }] : []),

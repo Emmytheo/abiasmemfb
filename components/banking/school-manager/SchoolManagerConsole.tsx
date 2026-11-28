@@ -35,9 +35,16 @@ import { Badge } from "@/components/ui/badge"
 import { BankPageHeader } from "@/components/banking/page-header"
 import { StudentNfcCard, formatNaira } from "@/components/banking/school-manager/StudentNfcCard"
 import { CampusPosTerminal } from "@/components/banking/school-manager/CampusPosTerminal"
+import { SchoolModal } from "@/components/banking/school-manager/SchoolModal"
+import { SchoolPersonaBar } from "@/components/banking/school-manager/SchoolPersonaBar"
+import {
+    SCHOOL_ACCENT_PRESETS,
+    getSchoolGradientStyle,
+    getAvatarGradientStyle,
+} from "@/components/banking/school-manager/school-gradients"
 import { toast } from "sonner"
 
-type TabId = "overview" | "families" | "fees" | "shops" | "nfc"
+type TabId = "overview" | "families" | "fees" | "shops" | "nfc" | "offices"
 
 const ALL_CATEGORIES = [
     { id: "feeding", label: "Feeding / Cafeteria" },
@@ -60,12 +67,23 @@ export function SchoolManagerConsole() {
     const [showEnrollModal, setShowEnrollModal] = React.useState(false)
     const [showShopModal, setShowShopModal] = React.useState(false)
     const [showFeeItemModal, setShowFeeItemModal] = React.useState(false)
+    const [showMemberModal, setShowMemberModal] = React.useState(false)
+    const [memberForm, setMemberForm] = React.useState({
+        displayName: "",
+        email: "",
+        phone: "",
+        officeRole: "bank_staff",
+        officeTitle: "",
+        schoolId: "",
+        shopId: "",
+    })
     const [fundTarget, setFundTarget] = React.useState<any>(null)
     const [controlTarget, setControlTarget] = React.useState<any>(null)
     const [issueCredTarget, setIssueCredTarget] = React.useState<any>(null)
     const [payInvoiceTarget, setPayInvoiceTarget] = React.useState<any>(null)
     const [feeReceipt, setFeeReceipt] = React.useState<any>(null)
     const [showLivePos, setShowLivePos] = React.useState(false)
+    const [activePosShopId, setActivePosShopId] = React.useState<number | undefined>(undefined)
 
     // Form states
     const [schoolForm, setSchoolForm] = React.useState({
@@ -509,10 +527,85 @@ export function SchoolManagerConsole() {
         }
     }
 
+    const handleToggleShopStatus = async (shopId: number, nextStatus: "active" | "suspended") => {
+        setBusyId(`shop_status_${shopId}`)
+        try {
+            const res = await fetch("/api/schools/shops", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ shop_id: shopId, status: nextStatus }),
+            })
+            const json = await res.json()
+            if (!res.ok) throw new Error(json.error)
+            toast.success(`Campus shop marked ${nextStatus.toUpperCase()}`)
+            await loadSnapshot()
+        } catch (err: any) {
+            toast.error(err.message)
+        } finally {
+            setBusyId(null)
+        }
+    }
+
+    const feeItems: any[] = (data?.feeItems || []).filter(
+        (fi: any) => selectedSchoolFilter === "all" || String(fi.school_id) === selectedSchoolFilter
+    )
+    const memberships: any[] = (data?.memberships || []).filter(
+        (m: any) => selectedSchoolFilter === "all" || !m.school_id || String(m.school_id) === selectedSchoolFilter
+    )
+
+    const handleCreateMembership = async (e: React.FormEvent) => {
+        e.preventDefault()
+        setBusyId("create_member")
+        try {
+            const res = await fetch("/api/schools/personas", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    display_name: memberForm.displayName,
+                    email: memberForm.email || undefined,
+                    phone: memberForm.phone || undefined,
+                    office_role: memberForm.officeRole,
+                    office_title: memberForm.officeTitle || undefined,
+                    school_id: memberForm.schoolId ? Number(memberForm.schoolId) : undefined,
+                    shop_id: memberForm.shopId ? Number(memberForm.shopId) : undefined,
+                }),
+            })
+            const json = await res.json()
+            if (!res.ok) throw new Error(json.error)
+            toast.success(`Granted ${memberForm.officeRole.replace("_", " ")} access to ${memberForm.displayName}!`)
+            setShowMemberModal(false)
+            setMemberForm({ displayName: "", email: "", phone: "", officeRole: "bank_staff", officeTitle: "", schoolId: "", shopId: "" })
+            await loadSnapshot()
+        } catch (err: any) {
+            toast.error(err.message)
+        } finally {
+            setBusyId(null)
+        }
+    }
+
+    const handleToggleMembership = async (membershipId: number, nextStatus: "active" | "suspended") => {
+        setBusyId(`mem_${membershipId}`)
+        try {
+            const res = await fetch("/api/schools/personas", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "toggle_status", membership_id: membershipId, status: nextStatus }),
+            })
+            const json = await res.json()
+            if (!res.ok) throw new Error(json.error)
+            toast.success(`Office profile marked ${nextStatus.toUpperCase()}`)
+            await loadSnapshot()
+        } catch (err: any) {
+            toast.error(err.message)
+        } finally {
+            setBusyId(null)
+        }
+    }
+
     const summary = data?.summary || {}
 
     return (
-        <div className="w-full min-w-0 space-y-6">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 w-full min-w-0 space-y-6">
             <BankPageHeader
                 badge="Campus Cashless Banking · GL 2300"
                 livePill="NFC · RFID · QR POS Active"
@@ -525,7 +618,7 @@ export function SchoolManagerConsole() {
                             aria-label="Filter by Partner School"
                             value={selectedSchoolFilter}
                             onChange={(e) => setSelectedSchoolFilter(e.target.value)}
-                            className="h-9 rounded-xl border border-border bg-card px-3 text-xs font-bold"
+                            className="h-9 rounded-xl border border-border bg-card px-3 text-xs font-bold max-w-full sm:max-w-[240px] min-w-0"
                         >
                             <option value="all">All Schools ({schools.length})</option>
                             {schools.map((sc) => (
@@ -563,6 +656,9 @@ export function SchoolManagerConsole() {
                 }
             />
 
+            {/* Multi-Stakeholder Persona & Office Switcher */}
+            <SchoolPersonaBar onPersonaChanged={() => loadSnapshot()} />
+
             {/* Executive KPI Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
                 {[
@@ -597,9 +693,9 @@ export function SchoolManagerConsole() {
                     {
                         label: "Campus POS Volume",
                         value: formatNaira(summary.totalPosVolumeKobo),
-                        sub: `Today: ${formatNaira(summary.todayPosVolumeKobo)}`,
+                        sub: `Last 24h: ${formatNaira(summary.todayPosVolumeKobo)}`,
                         icon: Store,
-                        accent: "from-rose-500/15 to-pink-500/5 border-rose-500/25 text-rose-700 dark:text-rose-400",
+                        accent: "from-rose-500/15 to-pink-500/5 border-rose-500/25 text-rose-700 dark:text-rose-400 col-span-2 lg:col-span-1",
                     },
                 ].map((kpi) => {
                     const Icon = kpi.icon
@@ -631,6 +727,7 @@ export function SchoolManagerConsole() {
                     { id: "fees", label: `Fees & Dues (${invoices.length})`, icon: Receipt },
                     { id: "shops", label: `Campus Shops & POS (${shops.length})`, icon: Store },
                     { id: "nfc", label: `NFC Cards & Ledger (${credentials.length})`, icon: Radio },
+                    { id: "offices", label: `Stakeholder Offices (${memberships.length})`, icon: ShieldCheck },
                 ].map((t) => {
                     const Icon = t.icon
                     const active = tab === t.id
@@ -667,7 +764,7 @@ export function SchoolManagerConsole() {
                                 <p className="text-xs font-black uppercase text-emerald-700 dark:text-emerald-400">
                                     School Fee Receipt · {feeReceipt.reference}
                                 </p>
-                                <p className="text-sm font-bold truncate">
+                                <p className="text-xs sm:text-sm font-bold leading-snug">
                                     {feeReceipt.studentName} ({feeReceipt.admissionNumber}) · Settled{" "}
                                     <strong>{formatNaira(feeReceipt.paidAmountKobo)}</strong> to {feeReceipt.schoolName} (GL{" "}
                                     {feeReceipt.glJournalRef || "Posted"})
@@ -712,22 +809,22 @@ export function SchoolManagerConsole() {
 
                             return (
                                 <div key={sc.id} className="rounded-2xl border bg-card overflow-hidden shadow-sm">
-                                    <div className={`bg-gradient-to-r ${sc.logo_accent || "from-emerald-600 to-teal-700"} p-5 text-white`}>
-                                        <div className="flex items-start justify-between gap-3">
+                                    <div style={getSchoolGradientStyle(sc.logo_accent)} className="p-4 sm:p-5 text-white">
+                                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                                             <div className="min-w-0">
-                                                <div className="flex items-center gap-2">
+                                                <div className="flex flex-wrap items-center gap-2">
                                                     <span className="px-2 py-0.5 rounded-full bg-black/25 text-[10px] font-black uppercase tracking-wider">
                                                         {sc.code}
                                                     </span>
-                                                    <span className="text-[11px] font-semibold text-white/85">
+                                                    <span className="text-[11px] font-semibold text-white/90">
                                                         {sc.current_term} · {sc.academic_session}
                                                     </span>
                                                 </div>
                                                 <h3 className="text-lg font-black mt-1.5 leading-tight">{sc.name}</h3>
-                                                <p className="text-xs text-white/80 italic mt-0.5">{sc.motto}</p>
+                                                <p className="text-xs text-white/85 italic mt-0.5">{sc.motto}</p>
                                             </div>
-                                            <div className="text-right shrink-0">
-                                                <p className="text-[10px] uppercase tracking-wider text-white/75 font-bold">MFB Settlement NUBAN</p>
+                                            <div className="text-left sm:text-right shrink-0 pt-2 sm:pt-0 border-t border-white/15 sm:border-t-0">
+                                                <p className="text-[10px] uppercase tracking-wider text-white/80 font-bold">MFB Settlement NUBAN</p>
                                                 <p className="text-sm font-mono font-black tracking-wider">{sc.settlement_nuban}</p>
                                                 <p className="text-xs font-bold text-amber-200 mt-0.5">
                                                     {formatNaira(sc.live_settlement_balance_kobo)}
@@ -753,9 +850,9 @@ export function SchoolManagerConsole() {
                                         </div>
 
                                         <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between text-xs">
+                                            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
                                                 <span className="font-bold text-muted-foreground">Term Fee Collection Progress</span>
-                                                <span className="font-black text-emerald-600">{pct}% ({formatNaira(paid)} / {formatNaira(billed)})</span>
+                                                <span className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{pct}% ({formatNaira(paid)} / {formatNaira(billed)})</span>
                                             </div>
                                             <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                                                 <div
@@ -867,9 +964,8 @@ export function SchoolManagerConsole() {
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="flex items-center gap-2.5 min-w-0">
                                                     <div
-                                                        className={`h-10 w-10 rounded-xl bg-gradient-to-br ${
-                                                            stu.avatar_color || "from-indigo-500 to-blue-600"
-                                                        } text-white font-black text-xs flex items-center justify-center shrink-0`}
+                                                        style={getAvatarGradientStyle(stu.avatar_color)}
+                                                        className="h-10 w-10 rounded-xl text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm"
                                                     >
                                                         {stu.first_name[0]}
                                                         {stu.last_name[0]}
@@ -1015,6 +1111,34 @@ export function SchoolManagerConsole() {
                             )}
                         </div>
                     </div>
+
+                    {/* Active Fee Schedule Catalog Strip */}
+                    {feeItems.length > 0 && (
+                        <div className="rounded-2xl border bg-card p-4 shadow-sm space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                                    Configured Term Fee Schedule ({feeItems.length} items)
+                                </h3>
+                                <span className="text-[11px] text-muted-foreground">Included when generating invoices</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                {feeItems.map((fi) => (
+                                    <div key={fi.id} className="rounded-xl border bg-muted/30 p-3 flex flex-col justify-between gap-1.5">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <span className="text-xs font-bold leading-snug">{fi.title}</span>
+                                            <Badge variant={fi.is_mandatory ? "default" : "outline"} className="text-[9px] uppercase font-black whitespace-nowrap shrink-0">
+                                                {fi.is_mandatory ? "Mandatory" : "Optional"}
+                                            </Badge>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <span className="text-muted-foreground truncate">{fi.school_name}</span>
+                                            <span className="font-black text-primary tabular-nums shrink-0">{formatNaira(fi.amount_kobo)}</span>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Mobile Cards */}
                     <div className="lg:hidden space-y-3">
@@ -1181,8 +1305,8 @@ export function SchoolManagerConsole() {
                     </div>
 
                     {showLivePos && (
-                        <div className="rounded-2xl border-2 border-primary/30 bg-muted/20 p-4 sm:p-5">
-                            <CampusPosTerminal onSaleComplete={loadSnapshot} />
+                        <div id="embedded-campus-pos" className="rounded-2xl border-2 border-primary/30 bg-muted/20 p-3 sm:p-5 scroll-mt-20">
+                            <CampusPosTerminal initialShopId={activePosShopId} onSaleComplete={loadSnapshot} />
                         </div>
                     )}
 
@@ -1202,7 +1326,13 @@ export function SchoolManagerConsole() {
                                             {sh.school_name} · {sh.location_label}
                                         </p>
                                     </div>
-                                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-black uppercase whitespace-nowrap shrink-0">
+                                    <Badge
+                                        className={`text-[10px] font-black uppercase whitespace-nowrap shrink-0 ${
+                                            sh.status === "active"
+                                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                                                : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
+                                        }`}
+                                    >
                                         {sh.status}
                                     </Badge>
                                 </div>
@@ -1214,25 +1344,44 @@ export function SchoolManagerConsole() {
                                     </div>
                                     <div className="text-right">
                                         <p className="text-[10px] text-muted-foreground font-bold uppercase">Total POS Sales</p>
-                                        <p className="font-black text-emerald-600 tabular-nums">
+                                        <p className="font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                                             {formatNaira(sh.total_sales_kobo)}
                                         </p>
                                     </div>
                                 </div>
 
                                 <div className="flex items-center justify-between text-xs text-muted-foreground">
-                                    <span>Operator: <strong className="text-foreground">{sh.operator_name}</strong></span>
-                                    <span>{(sh.catalog || []).length} items · {sh.tx_count} taps</span>
+                                    <span className="truncate">Operator: <strong className="text-foreground">{sh.operator_name}</strong></span>
+                                    <span className="shrink-0">{(sh.catalog || []).length} items · {sh.tx_count} taps</span>
                                 </div>
 
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setShowLivePos(true)}
-                                    className="w-full h-8 text-xs font-bold whitespace-nowrap shrink-0"
-                                >
-                                    <Wifi className="h-3.5 w-3.5 mr-1.5 rotate-90 text-emerald-600" /> Open POS Billing for Shop
-                                </Button>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            setActivePosShopId(Number(sh.id))
+                                            setShowLivePos(true)
+                                            setTimeout(() => {
+                                                document.getElementById("embedded-campus-pos")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                                            }, 60)
+                                        }}
+                                        className="flex-1 h-8 text-xs font-bold whitespace-nowrap shrink-0"
+                                    >
+                                        <Wifi className="h-3.5 w-3.5 mr-1.5 rotate-90 text-emerald-600" /> Open POS Billing
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={busyId === `shop_status_${sh.id}`}
+                                        onClick={() => handleToggleShopStatus(Number(sh.id), sh.status === "active" ? "suspended" : "active")}
+                                        className={`h-8 px-2.5 text-xs font-bold whitespace-nowrap shrink-0 ${
+                                            sh.status === "active" ? "text-rose-600 hover:text-rose-700" : "text-emerald-600 hover:text-emerald-700"
+                                        }`}
+                                    >
+                                        {sh.status === "active" ? "Suspend" : "Activate"}
+                                    </Button>
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -1399,7 +1548,125 @@ export function SchoolManagerConsole() {
                 </div>
             )}
 
+            {/* TAB 6: STAKEHOLDER OFFICES & ROLE ACCESS REGISTRY */}
+            {tab === "offices" && (
+                <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-base font-black">Stakeholder Offices, Bank Staff & Multi-Profile Access</h2>
+                            <p className="text-xs text-muted-foreground">
+                                Manage access for Bank Staff, School Principals, Bursars, Registrars, Welfare Matrons, Campus Shop Owners, Cashiers, Parents & Students.
+                            </p>
+                        </div>
+                        <Button size="sm" onClick={() => setShowMemberModal(true)} className="h-9 font-bold whitespace-nowrap shrink-0">
+                            <Plus className="h-3.5 w-3.5 mr-1.5" /> Assign Stakeholder Role
+                        </Button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                        {memberships.map((m) => (
+                            <div key={m.id} className="rounded-2xl border bg-card p-4 shadow-sm space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-black truncate">{m.display_name}</p>
+                                        <p className="text-xs font-semibold text-primary truncate">{m.office_title}</p>
+                                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                                            {m.shop_name
+                                                ? `${m.shop_name} (${m.school_code || "Campus"})`
+                                                : m.school_name || "All Partner Schools"}
+                                        </p>
+                                    </div>
+                                    <Badge
+                                        variant={m.status === "active" ? "default" : "destructive"}
+                                        className="text-[9px] uppercase font-black whitespace-nowrap shrink-0"
+                                    >
+                                        {m.status}
+                                    </Badge>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 pt-2 border-t text-[11px]">
+                                    <span className="font-mono text-muted-foreground truncate">{m.email || m.persona_key}</span>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={busyId === `mem_${m.id}`}
+                                        onClick={() => handleToggleMembership(Number(m.id), m.status === "active" ? "suspended" : "active")}
+                                        className={`h-7 px-2 text-[11px] font-bold whitespace-nowrap shrink-0 ${
+                                            m.status === "active" ? "text-rose-600" : "text-emerald-600"
+                                        }`}
+                                    >
+                                        {m.status === "active" ? "Suspend" : "Restore"}
+                                    </Button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
             {/* ============ MODALS ============ */}
+            {showMemberModal && (
+                <ModalShell
+                    title="Assign Stakeholder Office Role"
+                    subtitle="Grants real role-scoped access to Bank Staff, School Management Offices, or Campus Shop Operators."
+                    onClose={() => setShowMemberModal(false)}
+                >
+                    <form onSubmit={handleCreateMembership} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-[11px] font-bold">Full Name *</label>
+                                <Input required value={memberForm.displayName} onChange={(e) => setMemberForm((p) => ({ ...p, displayName: e.target.value }))} placeholder="e.g. Mrs. Amaka Osei" className="mt-1 h-9 text-xs" />
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-bold">Office Role *</label>
+                                <select value={memberForm.officeRole} onChange={(e) => setMemberForm((p) => ({ ...p, officeRole: e.target.value }))} className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold">
+                                    <option value="bank_staff">Bank Relationship Officer / Staff</option>
+                                    <option value="bank_superadmin">Bank Superadmin</option>
+                                    <option value="school_principal">School Principal / Director</option>
+                                    <option value="school_bursar">School Bursar / Accounts</option>
+                                    <option value="school_registrar">School Registrar / Admissions</option>
+                                    <option value="school_welfare">School Welfare / Matron Desk</option>
+                                    <option value="shop_owner">Campus Shop Owner</option>
+                                    <option value="shop_cashier">Campus Shop Cashier</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-[11px] font-bold">School Scope (Optional)</label>
+                                <select value={memberForm.schoolId} onChange={(e) => setMemberForm((p) => ({ ...p, schoolId: e.target.value }))} className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold">
+                                    <option value="">All Schools / Bank-Wide</option>
+                                    {schools.map((sc) => (
+                                        <option key={sc.id} value={sc.id}>{sc.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-bold">Campus Shop (If Vendor/Cashier)</label>
+                                <select value={memberForm.shopId} onChange={(e) => setMemberForm((p) => ({ ...p, shopId: e.target.value }))} className="mt-1 w-full h-9 rounded-lg border bg-background px-2 text-xs font-semibold">
+                                    <option value="">None</option>
+                                    {shops.map((sh) => (
+                                        <option key={sh.id} value={sh.id}>{sh.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="text-[11px] font-bold">Email</label>
+                                <Input value={memberForm.email} onChange={(e) => setMemberForm((p) => ({ ...p, email: e.target.value }))} placeholder="staff@banksuite.mfb" className="mt-1 h-9 text-xs" />
+                            </div>
+                            <div>
+                                <label className="text-[11px] font-bold">Custom Title (Optional)</label>
+                                <Input value={memberForm.officeTitle} onChange={(e) => setMemberForm((p) => ({ ...p, officeTitle: e.target.value }))} placeholder="e.g. Senior School Bursar" className="mt-1 h-9 text-xs" />
+                            </div>
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <Button type="button" variant="outline" onClick={() => setShowMemberModal(false)}>Cancel</Button>
+                            <Button type="submit" disabled={busyId === "create_member"}>Save Office Profile</Button>
+                        </div>
+                    </form>
+                </ModalShell>
+            )}
             {/* 1. Register Partner School Modal */}
             {showSchoolModal && (
                 <ModalShell title="Register Partner School" subtitle="Automatically provisions a Corporate MFB settlement NUBAN and starter fee schedule." onClose={() => setShowSchoolModal(false)}>
@@ -1426,6 +1693,27 @@ export function SchoolManagerConsole() {
                             <div>
                                 <label className="text-[11px] font-bold">POS Commission (bps, 50 = 0.5%)</label>
                                 <Input type="number" min="0" max="500" value={schoolForm.posCommissionBps} onChange={(e) => setSchoolForm((p) => ({ ...p, posCommissionBps: e.target.value }))} className="mt-1 h-9 text-xs" />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="text-[11px] font-bold block mb-1.5">School Crest & NFC Card Theme</label>
+                            <div className="grid grid-cols-3 gap-2">
+                                {SCHOOL_ACCENT_PRESETS.map((preset) => {
+                                    const active = schoolForm.logoAccent === preset.tailwindKey
+                                    return (
+                                        <button
+                                            key={preset.id}
+                                            type="button"
+                                            onClick={() => setSchoolForm((p) => ({ ...p, logoAccent: preset.tailwindKey }))}
+                                            style={{ backgroundImage: preset.gradient }}
+                                            className={`h-9 rounded-xl text-white text-[11px] font-black px-2 shadow-sm transition-all ${
+                                                active ? "ring-2 ring-offset-2 ring-primary scale-[1.02]" : "opacity-85 hover:opacity-100"
+                                            }`}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    )
+                                })}
                             </div>
                         </div>
                         <div className="flex justify-end gap-2 pt-2">
@@ -1793,23 +2081,8 @@ function ModalShell({
     children: React.ReactNode
 }) {
     return (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <motion.div
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="w-full max-w-lg rounded-2xl border bg-card shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-            >
-                <div className="px-5 py-4 border-b flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <h3 className="text-base font-black">{title}</h3>
-                        {subtitle && <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
-                    </div>
-                    <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-muted">
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-                <div className="p-5 overflow-y-auto">{children}</div>
-            </motion.div>
-        </div>
+        <SchoolModal title={title} subtitle={subtitle} onClose={onClose} maxWidth="lg">
+            {children}
+        </SchoolModal>
     )
 }

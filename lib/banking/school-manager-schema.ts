@@ -195,6 +195,64 @@ export async function ensureSchoolManagerTables(): Promise<void> {
             CREATE INDEX IF NOT EXISTS idx_bs_school_tx_created ON public.bs_school_transactions (created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_bs_school_tx_student ON public.bs_school_transactions (student_id, created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_bs_school_tx_shop ON public.bs_school_transactions (shop_id, created_at DESC);
+
+            -- 8. Multi-Stakeholder Office Memberships & Role Access Registry
+            CREATE TABLE IF NOT EXISTS public.bs_school_memberships (
+                id BIGSERIAL PRIMARY KEY,
+                persona_key TEXT NOT NULL UNIQUE,
+                user_id TEXT,
+                display_name TEXT NOT NULL,
+                email TEXT,
+                phone TEXT,
+                office_role TEXT NOT NULL, -- bank_superadmin | bank_staff | school_principal | school_bursar | school_registrar | school_welfare | parent | student | shop_owner | shop_cashier
+                office_title TEXT NOT NULL,
+                school_id BIGINT REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+                shop_id BIGINT REFERENCES public.bs_school_shops(id) ON DELETE CASCADE,
+                student_id BIGINT REFERENCES public.bs_school_students(id) ON DELETE CASCADE,
+                permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
+                is_demo_persona BOOLEAN NOT NULL DEFAULT FALSE,
+                status TEXT NOT NULL DEFAULT 'active',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_bs_memberships_user ON public.bs_school_memberships (user_id, status);
+            CREATE INDEX IF NOT EXISTS idx_bs_memberships_role ON public.bs_school_memberships (office_role, school_id);
+
+            -- 9. School Bursary & Campus Shop Settlement Payouts
+            CREATE TABLE IF NOT EXISTS public.bs_school_payouts (
+                id BIGSERIAL PRIMARY KEY,
+                reference TEXT NOT NULL UNIQUE,
+                entity_type TEXT NOT NULL, -- school | shop
+                school_id BIGINT NOT NULL REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+                shop_id BIGINT REFERENCES public.bs_school_shops(id) ON DELETE SET NULL,
+                source_account_id INTEGER NOT NULL,
+                source_nuban TEXT NOT NULL,
+                destination_bank TEXT NOT NULL,
+                destination_account TEXT NOT NULL,
+                destination_name TEXT NOT NULL,
+                amount_kobo BIGINT NOT NULL,
+                narration TEXT,
+                gl_journal_ref TEXT,
+                status TEXT NOT NULL DEFAULT 'settled',
+                requested_by_name TEXT,
+                requested_by_email TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_bs_school_payouts_school ON public.bs_school_payouts (school_id, created_at DESC);
+
+            -- 10. School Welfare, Nutrition & Health Desk Notes
+            CREATE TABLE IF NOT EXISTS public.bs_student_welfare_notes (
+                id BIGSERIAL PRIMARY KEY,
+                school_id BIGINT NOT NULL REFERENCES public.bs_schools(id) ON DELETE CASCADE,
+                student_id BIGINT NOT NULL REFERENCES public.bs_school_students(id) ON DELETE CASCADE,
+                note_type TEXT NOT NULL DEFAULT 'feeding', -- feeding | dietary | health | behavioral | parent_alert
+                severity TEXT NOT NULL DEFAULT 'info', -- info | caution | urgent
+                message TEXT NOT NULL,
+                recorded_by_name TEXT NOT NULL,
+                recorded_by_role TEXT NOT NULL DEFAULT 'school_welfare',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_bs_welfare_student ON public.bs_student_welfare_notes (student_id, created_at DESC);
         `)
         g.__banksuiteSchoolTablesReady = true
     })().finally(() => {
