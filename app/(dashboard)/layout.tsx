@@ -5,12 +5,13 @@ import { ThemeCustomizer } from "@/components/theme-customizer";
 import { BankProfileSwitcher } from "@/components/dashboard/BankProfileSwitcher";
 import { DashboardBreadcrumb } from "@/components/dashboard-breadcrumb";
 import { CommandPalette } from "@/components/command-palette";
+import { ActivePersonaBanner } from "@/components/access/ActivePersonaBanner";
 import { createClient } from "@/lib/supabase/server";
+import { checkUserHasBankStaffRole } from "@/lib/auth/access-engine";
 import { redirect } from "next/navigation";
 import { ScopeProvider } from "@/context/scope-context";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-    // Fetch the authenticated user and enforce admin role
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
 
@@ -18,8 +19,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
         redirect("/auth/login");
     }
 
-    const role = user.user_metadata?.role || "user";
-    if (role !== "admin") {
+    // Real DB-backed Bank Staff Check (Superadmin, Branch Ops, Teller, Relationship Officer, Auditor)
+    const isBankStaff = await checkUserHasBankStaffRole(
+        user.id,
+        user.email,
+        user.user_metadata?.role
+    );
+    if (!isBankStaff) {
         redirect("/client-dashboard");
     }
 
@@ -62,6 +68,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
                             </div>
                         </div>
                     </header>
+
+                    <ActivePersonaBanner />
 
                     <main className="flex-1 overflow-auto p-2 px-0 sm:p-4 sm:px-0 md:p-2 md:px-0">
                         <div className="mx-auto w-full animate-in fade-in duration-500">

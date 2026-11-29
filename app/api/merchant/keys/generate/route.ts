@@ -1,27 +1,24 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerSupabase } from '@/lib/supabase/server'
+import { requireCapability } from '@/lib/auth/access-engine'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 import crypto from 'crypto'
 
 export async function POST(req: Request) {
     try {
-        const supabase = await createServerSupabase()
-        const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-        if (authError || !user) {
-            return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-        }
+        const ctx = await requireCapability(req, 'business.api_keys.manage')
+        if (ctx instanceof NextResponse) return ctx
+        const ownerUserId = ctx.effectiveOwnerUserId
 
         const body = await req.json().catch(() => ({}))
         const { business_name = 'My SME Retail Hub' } = body
 
         const payload = await getPayload({ config: configPromise })
 
-        // Find customer associated with user
+        // Find customer associated with effective business owner
         const customerResult = await payload.find({
             collection: 'customers',
-            where: { supabase_id: { equals: user.id } },
+            where: { supabase_id: { equals: ownerUserId } },
             limit: 1,
             overrideAccess: true,
         })
@@ -34,7 +31,7 @@ export async function POST(req: Request) {
         // Check if merchant profile already exists, else create one
         let merchantResult = await payload.find({
             collection: 'merchant-profiles',
-            where: { user_id: { equals: user.id } },
+            where: { user_id: { equals: ownerUserId } },
             limit: 1,
             overrideAccess: true,
         })
@@ -45,7 +42,7 @@ export async function POST(req: Request) {
             // Find an account to route settlements
             const accounts = await payload.find({
                 collection: 'accounts',
-                where: { user_id: { equals: user.id } },
+                where: { user_id: { equals: ownerUserId } },
                 overrideAccess: true,
                 limit: 1,
             })
@@ -58,11 +55,11 @@ export async function POST(req: Request) {
                 collection: 'merchant-profiles',
                 data: {
                     customer: customer.id,
-                    user_id: user.id,
+                    user_id: ownerUserId,
                     business_name,
                     settlement_account: accounts.docs[0].id,
                     webhook_url: body.webhook_url || '',
-                    is_verified: user.user_metadata?.role === 'admin',
+                    is_verified: ctx.isEffectiveSuperadmin,
                 },
                 overrideAccess: true,
             })

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.audit.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()

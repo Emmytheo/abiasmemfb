@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
-// Public routes that never require auth
+// Public routes that never require Supabase bank login (student-portal supports standalone Admission # + 4-digit PIN pass session!)
 const PUBLIC_PATTERNS = [
     "/",
     "/auth",
@@ -15,8 +15,10 @@ const PUBLIC_PATTERNS = [
     "/business",
     "/internet-banking",
     "/product",
+    "/student-portal",
     "/api/auth",
     "/api/webhooks",
+    "/api/schools/student-portal",
 ]
 
 // Admin UI routes — require 'admin' role
@@ -190,17 +192,25 @@ export async function proxy(request: NextRequest) {
 
     const role = String(user.user_metadata?.role || "user").toLowerCase()
     const isAdmin = role === "admin" || role === "superadmin"
+    const hasBankStaffMeta =
+        isAdmin ||
+        ["bank_staff", "bank_branch_ops", "bank_teller", "bank_relationship_officer", "bank_auditor"].includes(role)
 
-    // Admin API routes — block non-admin sessions with 403
-    if (isAdminApiRoute(pathname) && !isAdmin) {
+    // Strict infra/internal API routes remain superadmin-only at proxy boundary.
+    // /api/admin/* and /dashboard/* perform full DB-backed RBAC & capability verification inside layout/handlers
+    // so DB-assigned Bank Staff (Teller, Branch Ops, Auditor, Relationship Officer) can operate cleanly.
+    const isStrictInfraApi =
+        isAdminApiRoute(pathname) && !pathname.startsWith("/api/admin")
+
+    if (isStrictInfraApi && !isAdmin) {
         return NextResponse.json(
-            { error: "Forbidden. Bank administrator privileges required." },
+            { error: "Forbidden. Bank superadmin privileges required." },
             { status: 403 }
         )
     }
 
-    // Admin UI routes — redirect non-admin sessions to client dashboard
-    if (isAdminUiRoute(pathname) && !isAdmin) {
+    // Non-dashboard admin UI paths (workflows, endpoints, promotions) remain superadmin-gated at proxy
+    if (isAdminUiRoute(pathname) && !pathname.startsWith("/dashboard") && !hasBankStaffMeta) {
         const url = request.nextUrl.clone()
         url.pathname = "/client-dashboard"
         return NextResponse.redirect(url)

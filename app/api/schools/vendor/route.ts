@@ -1,23 +1,28 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import {
+    assertShopEntityScope,
+    requireCapability,
+} from "@/lib/auth/access-engine"
 import { queryBankSuite } from "@/lib/banking/db-pool"
 import { ensureSchoolManagerTables } from "@/lib/banking/school-manager-schema"
-import {
-    getCampusVendorSnapshot,
-    resolveUserSchoolPersonas,
-} from "@/lib/banking/school-persona-server"
+import { getCampusVendorSnapshot } from "@/lib/banking/school-persona-server"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "shop.portal.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const shopIdParam = req.nextUrl.searchParams.get("shop_id")
+        const requestedShopId = shopIdParam ? Number(shopIdParam) : ctx.effectiveShopId || undefined
+        const scopeErr = assertShopEntityScope(ctx, requestedShopId)
+        if (scopeErr) return scopeErr
+
         const snapshot = await getCampusVendorSnapshot({
-            auth,
-            requestedShopId: shopIdParam ? Number(shopIdParam) : undefined,
+            auth: { ...ctx.auth, isAdmin: ctx.isEffectiveBankStaff },
+            requestedShopId,
+            effectiveAccess: ctx,
         })
         return NextResponse.json({ success: true, ...snapshot })
     } catch (err: any) {
@@ -28,27 +33,22 @@ export async function GET(req: NextRequest) {
 
 /**
  * PATCH /api/schools/vendor -> Shop Owner live catalog management (add/edit items, prices, stock toggles).
+ * Strictly requires `shop.catalog.manage` AND enforces shopId entity scope!
  */
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "shop.catalog.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureSchoolManagerTables()
-        const { activePersona, personas } = await resolveUserSchoolPersonas(auth)
-        const allowed = ["bank_superadmin", "bank_staff", "school_principal", "shop_owner"]
-        if (!auth.isAdmin && !personas.some((p) => allowed.includes(p.officeRole))) {
-            return NextResponse.json({ error: "Forbidden: Campus Shop Owner privileges required to modify catalog." }, { status: 403 })
-        }
-        if (activePersona?.officeRole === "shop_cashier") {
-            return NextResponse.json({ error: "Cashier persona cannot edit menu prices or inventory." }, { status: 403 })
-        }
-
         const body = await req.json().catch(() => ({}))
-        const shopId = Number(body.shop_id || body.shopId || activePersona?.shopId)
+        const shopId = Number(body.shop_id || body.shopId || ctx.effectiveShopId)
         if (!shopId || !Array.isArray(body.catalog)) {
             return NextResponse.json({ error: "shop_id and catalog array are required." }, { status: 400 })
         }
+
+        const scopeErr = assertShopEntityScope(ctx, shopId)
+        if (scopeErr) return scopeErr
 
         const sanitized = body.catalog.map((item: any, idx: number) => ({
             id: String(item.id || `item-${Date.now()}-${idx}`),

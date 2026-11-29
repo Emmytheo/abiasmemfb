@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { fundStudentPocketMoney } from "@/lib/banking/school-manager-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "parent.pocket.fund")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
@@ -28,10 +28,10 @@ export async function POST(req: NextRequest) {
                         amountKobo: amtKobo,
                         narration: alloc.narration || body.narration || "Family Allowance Disbursement",
                         txType: body.tx_type === "allowance_auto" ? "allowance_auto" : "pocket_fund",
-                        actorUserId: auth.userId,
-                        actorEmail: auth.email,
-                        isAdmin: auth.isAdmin,
-                        ipAddress: auth.ipAddress,
+                        actorUserId: ctx.effectiveOwnerUserId,
+                        actorEmail: ctx.realEmail,
+                        isAdmin: ctx.isEffectiveBankStaff,
+                        ipAddress: ctx.ipAddress,
                     })
                     results.push(r)
                 } catch (e: any) {
@@ -55,15 +55,16 @@ export async function POST(req: NextRequest) {
             amountKobo,
             narration: body.narration,
             txType: body.tx_type === "allowance_auto" ? "allowance_auto" : "pocket_fund",
-            actorUserId: auth.userId,
-            actorEmail: auth.email,
-            isAdmin: auth.isAdmin,
-            ipAddress: auth.ipAddress,
+            actorUserId: ctx.effectiveOwnerUserId,
+            actorEmail: ctx.realEmail,
+            isAdmin: ctx.isEffectiveBankStaff,
+            ipAddress: ctx.ipAddress,
         })
 
         return NextResponse.json({ success: true, ...result })
     } catch (err: any) {
+        const status = err.message?.startsWith("Forbidden") ? 403 : 400
         console.error("[POST /api/schools/pocket/fund]", err)
-        return NextResponse.json({ error: err.message || "Pocket money top-up failed." }, { status: 400 })
+        return NextResponse.json({ error: err.message || "Pocket money top-up failed." }, { status })
     }
 }

@@ -1,25 +1,25 @@
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite, withBankSuiteTransaction } from "@/lib/banking/db-pool"
 import { writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.payroll.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
         const [accountsRes, batchesRes] = await Promise.all([
             queryBankSuite(
                 `SELECT id, account_number, account_type, balance, status FROM public.accounts WHERE user_id = $1 AND status = 'active' ORDER BY is_primary DESC, id ASC`,
-                [auth.userId]
+                [ctx.effectiveOwnerUserId]
             ),
             queryBankSuite(
                 `SELECT * FROM public.banksuite_payroll_batches WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`,
-                [auth.userId]
+                [ctx.effectiveOwnerUserId]
             ),
         ])
         return NextResponse.json({
@@ -33,8 +33,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.payroll.execute")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -76,8 +77,8 @@ export async function POST(req: NextRequest) {
             if (!srcAcc || srcAcc.status !== "active") {
                 throw new Error("Source corporate account not found or inactive.")
             }
-            if (!auth.isAdmin && String(srcAcc.user_id) !== auth.userId) {
-                throw new Error("Forbidden: You do not own the selected source corporate account.")
+            if (!ctx.isEffectiveSuperadmin && String(srcAcc.user_id) !== ctx.effectiveOwnerUserId) {
+                throw new Error("Forbidden: Selected source corporate account does not belong to your active Business Suite.")
             }
             if (srcAcc.is_frozen || srcAcc.pnd_enabled) {
                 throw new Error("Source account is frozen or under Post-No-Debit restriction.")
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
                     total_employees, total_amount_kobo, total_fees_kobo,
                     succeeded_count, failed_count, status
                  ) VALUES ($1, $2, $3, $4, $5, $6, 0, $5, 0, 'completed') RETURNING *`,
-                [batchRef, auth.userId, srcAcc.id, batchName, sanitized.length, totalAmountKobo]
+                [batchRef, ctx.effectiveOwnerUserId, srcAcc.id, batchName, sanitized.length, totalAmountKobo]
             )
             const batch = batchIns.rows[0]
 

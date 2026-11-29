@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import {
     inspectSubLedgerVariance,
@@ -10,8 +10,8 @@ import {
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.eod.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -45,8 +45,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.eod.run")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         const body = await req.json().catch(() => ({}))

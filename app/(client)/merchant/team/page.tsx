@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import { useScope } from "@/context/scope-context"
 import { toast } from "sonner"
 import { BankPageHeader } from "@/components/banking/page-header"
+import { CapabilityGate } from "@/components/access/CapabilityGate"
 import {
     Dialog,
     DialogContent,
@@ -29,7 +30,9 @@ import {
 import { Label } from "@/components/ui/label"
 
 export default function MerchantTeamPage() {
-    const { activeScope } = useScope()
+    const { activeScope, accessContext, hasCapability } = useScope()
+    const canViewTeam = !accessContext || hasCapability("business.team.view")
+    const canManageTeam = !accessContext || hasCapability("business.team.manage")
     const [members, setMembers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [search, setSearch] = useState("")
@@ -105,6 +108,14 @@ export default function MerchantTeamPage() {
         }
     }
 
+    if (!canViewTeam) {
+        return (
+            <CapabilityGate require="business.team.view" title="Business Team Directory Restricted">
+                <div />
+            </CapabilityGate>
+        )
+    }
+
     if (activeScope.type !== "business") {
         return (
             <div className="max-w-md mx-auto my-12 text-center p-8 bg-card border rounded-3xl space-y-4">
@@ -130,6 +141,7 @@ export default function MerchantTeamPage() {
                 title="Team Directory"
                 subtitle="Invite corporate finance officers, assign maker/checker roles, and revoke access in real time."
                 actions={
+                    canManageTeam ? (
                     <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                         <DialogTrigger asChild>
                             <Button size="sm" className="h-9 rounded-xl font-black text-xs gap-1.5">
@@ -166,6 +178,7 @@ export default function MerchantTeamPage() {
                         </form>
                     </DialogContent>
                 </Dialog>
+                    ) : undefined
                 }
             />
 

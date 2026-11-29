@@ -1,6 +1,6 @@
 import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
+import { requireCapability } from "@/lib/auth/access-engine"
 import {
     ensureBankSuiteOperationalTables,
     queryBankSuite,
@@ -177,15 +177,15 @@ function generateElectricityToken(): string {
  * GET /api/client/bills/pay
  * Returns active biller catalog, customer's spendable accounts, and recent bill payments.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
     try {
-        const supabase = await createClient()
-        const {
-            data: { user },
-        } = await supabase.auth.getUser()
-        if (!user) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-        }
+        const ctx = await requireCapability(req, [
+            "retail.bills.pay",
+            "retail.accounts.view",
+            "business.overview.view",
+        ])
+        if (ctx instanceof NextResponse) return ctx
+        const user = { id: ctx.effectiveOwnerUserId, email: ctx.realEmail }
 
         await ensureBankSuiteOperationalTables()
 
@@ -257,13 +257,9 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
     try {
-        const supabase = await createClient()
-        const {
-            data: { user },
-        } = await supabase.auth.getUser()
-        if (!user) {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-        }
+        const ctx = await requireCapability(req, "retail.bills.pay")
+        if (ctx instanceof NextResponse) return ctx
+        const user = { id: ctx.effectiveOwnerUserId, email: ctx.realEmail }
 
         await ensureBankSuiteOperationalTables()
 

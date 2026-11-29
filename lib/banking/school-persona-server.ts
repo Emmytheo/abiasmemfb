@@ -246,9 +246,55 @@ export async function resolveUserSchoolPersonas(auth: AuthContext, explicitKey?:
 export async function getSchoolOfficeSnapshot(params: {
     auth: AuthContext
     requestedSchoolId?: number
+    effectiveAccess?: {
+        activeRole: string
+        isEffectiveBankStaff: boolean
+        effectiveSchoolId: number | null
+        activeProfile: {
+            profileKey: string
+            displayName: string
+            roleTitle: string
+            email: string | null
+            schoolId: number | null
+            schoolName: string | null
+            schoolCode: string | null
+            capabilities: string[]
+            isSimulated: boolean
+        }
+    }
 }) {
     await ensureSchoolManagerTables()
-    const { activePersona, personas } = await resolveUserSchoolPersonas(params.auth)
+    const eff = params.effectiveAccess
+    const { activePersona: resolvedLegacyPersona, personas } = eff
+        ? { activePersona: null, personas: [] as SchoolPersonaProfile[] }
+        : await resolveUserSchoolPersonas(params.auth)
+
+    const activePersona: SchoolPersonaProfile | null = eff
+        ? {
+              id: 0,
+              personaKey: eff.activeProfile.profileKey,
+              userId: params.auth.userId,
+              displayName: eff.activeProfile.displayName,
+              email: eff.activeProfile.email,
+              phone: null,
+              officeRole: (eff.activeRole === "bank_relationship_officer" || eff.activeRole === "bank_branch_ops" || eff.activeRole === "bank_auditor"
+                  ? "bank_staff"
+                  : eff.activeRole) as SchoolOfficeRole,
+              officeTitle: eff.activeProfile.roleTitle,
+              schoolId: eff.effectiveSchoolId,
+              schoolName: eff.activeProfile.schoolName,
+              schoolCode: eff.activeProfile.schoolCode,
+              shopId: null,
+              shopName: null,
+              studentId: null,
+              studentName: null,
+              permissions: eff.activeProfile.capabilities,
+              portalHref: "/school-office",
+              groupLabel: "School Management Offices",
+              status: "active",
+              isSimulated: eff.activeProfile.isSimulated,
+          }
+        : resolvedLegacyPersona
 
     const allowedRoles: SchoolOfficeRole[] = [
         "bank_superadmin",
@@ -258,7 +304,9 @@ export async function getSchoolOfficeSnapshot(params: {
         "school_registrar",
         "school_welfare",
     ]
+    const isBankWide = eff ? eff.isEffectiveBankStaff : params.auth.isAdmin
     const hasOfficeAccess =
+        Boolean(eff) ||
         params.auth.isAdmin ||
         personas.some((p) => allowedRoles.includes(p.officeRole))
 
@@ -283,11 +331,13 @@ export async function getSchoolOfficeSnapshot(params: {
         throw new Error("No active partner schools registered yet.")
     }
 
-    // Non-admin school staff are strictly locked to their assigned school(s)
-    if (!params.auth.isAdmin) {
-        const mySchoolIds = personas
-            .filter((p) => allowedRoles.includes(p.officeRole) && p.schoolId)
-            .map((p) => Number(p.schoolId))
+    // Non-bank school staff are strictly locked to their assigned school(s)
+    if (!isBankWide) {
+        const mySchoolIds = eff?.effectiveSchoolId
+            ? [Number(eff.effectiveSchoolId)]
+            : personas
+                  .filter((p) => allowedRoles.includes(p.officeRole) && p.schoolId)
+                  .map((p) => Number(p.schoolId))
         if (mySchoolIds.length > 0 && !mySchoolIds.includes(Number(targetSchoolId))) {
             throw new Error("Forbidden: You can only view offices for your assigned school.")
         }
@@ -416,7 +466,7 @@ export async function getSchoolOfficeSnapshot(params: {
     return {
         activePersona,
         school: activeSchool,
-        schools: params.auth.isAdmin ? schoolsRes.rows : [activeSchool],
+        schools: isBankWide ? schoolsRes.rows : [activeSchool],
         summary: {
             studentsCount: studentsRes.rows.length,
             shopsCount: shopsRes.rows.length,
@@ -455,12 +505,62 @@ export async function getSchoolOfficeSnapshot(params: {
 export async function getCampusVendorSnapshot(params: {
     auth: AuthContext
     requestedShopId?: number
+    effectiveAccess?: {
+        activeRole: string
+        isEffectiveBankStaff: boolean
+        effectiveSchoolId: number | null
+        effectiveShopId: number | null
+        activeProfile: {
+            profileKey: string
+            displayName: string
+            roleTitle: string
+            email: string | null
+            schoolId: number | null
+            schoolName: string | null
+            schoolCode: string | null
+            shopId: number | null
+            shopName: string | null
+            capabilities: string[]
+            isSimulated: boolean
+        }
+    }
 }) {
     await ensureSchoolManagerTables()
-    const { activePersona, personas } = await resolveUserSchoolPersonas(params.auth)
+    const eff = params.effectiveAccess
+    const { activePersona: resolvedLegacy, personas } = eff
+        ? { activePersona: null, personas: [] as SchoolPersonaProfile[] }
+        : await resolveUserSchoolPersonas(params.auth)
+
+    const activePersona: SchoolPersonaProfile | null = eff
+        ? {
+              id: 0,
+              personaKey: eff.activeProfile.profileKey,
+              userId: params.auth.userId,
+              displayName: eff.activeProfile.displayName,
+              email: eff.activeProfile.email,
+              phone: null,
+              officeRole: (eff.activeRole === "bank_relationship_officer" || eff.activeRole === "bank_branch_ops" || eff.activeRole === "bank_auditor"
+                  ? "bank_staff"
+                  : eff.activeRole) as SchoolOfficeRole,
+              officeTitle: eff.activeProfile.roleTitle,
+              schoolId: eff.effectiveSchoolId,
+              schoolName: eff.activeProfile.schoolName,
+              schoolCode: eff.activeProfile.schoolCode,
+              shopId: eff.effectiveShopId,
+              shopName: eff.activeProfile.shopName,
+              studentId: null,
+              studentName: null,
+              permissions: eff.activeProfile.capabilities,
+              portalHref: "/campus-vendor",
+              groupLabel: "Campus Shops & POS",
+              status: "active",
+              isSimulated: eff.activeProfile.isSimulated,
+          }
+        : resolvedLegacy
 
     const allowedRoles: SchoolOfficeRole[] = ["bank_superadmin", "bank_staff", "school_principal", "shop_owner", "shop_cashier"]
-    const hasAccess = params.auth.isAdmin || personas.some((p) => allowedRoles.includes(p.officeRole))
+    const isBankWide = eff ? eff.isEffectiveBankStaff : params.auth.isAdmin
+    const hasAccess = Boolean(eff) || params.auth.isAdmin || personas.some((p) => allowedRoles.includes(p.officeRole))
     if (!hasAccess) {
         throw new Error("Forbidden: Campus Shop Owner or Cashier access required.")
     }
@@ -481,8 +581,10 @@ export async function getCampusVendorSnapshot(params: {
 
     if (!targetShopId) throw new Error("No campus shops available.")
 
-    if (!params.auth.isAdmin) {
-        const myShopIds = personas.filter((p) => p.shopId).map((p) => Number(p.shopId))
+    if (!isBankWide) {
+        const myShopIds = eff?.effectiveShopId
+            ? [Number(eff.effectiveShopId)]
+            : personas.filter((p) => p.shopId).map((p) => Number(p.shopId))
         if (myShopIds.length > 0 && !myShopIds.includes(Number(targetShopId))) {
             throw new Error("Forbidden: You are only assigned to your registered campus shop.")
         }
@@ -523,7 +625,7 @@ export async function getCampusVendorSnapshot(params: {
         activePersona,
         isCashierOnly: activePersona?.officeRole === "shop_cashier",
         shop: activeShop,
-        shops: params.auth.isAdmin ? shopsRes.rows : [activeShop],
+        shops: isBankWide ? shopsRes.rows : [activeShop],
         summary: {
             settlementBalanceKobo: Number(activeShop.live_settlement_balance_kobo || 0),
             totalSalesKobo: Number(activeShop.total_sales_kobo || 0),

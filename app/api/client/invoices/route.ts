@@ -1,30 +1,30 @@
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import { writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.invoices.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
         const res = await queryBankSuite(
             `SELECT * FROM public.banksuite_business_invoices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200`,
-            [auth.userId]
+            [ctx.effectiveOwnerUserId]
         )
-        return NextResponse.json({ success: true, invoices: res.rows })
+        return NextResponse.json({ success: true, invoices: res.rows, effectiveRole: ctx.activeRole })
     } catch (err: any) {
         return NextResponse.json({ error: err.message }, { status: 500 })
     }
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.invoices.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
         const merchRes = await queryBankSuite(
             `SELECT id FROM public.merchant_profiles WHERE user_id = $1 LIMIT 1`,
-            [auth.userId]
+            [ctx.effectiveOwnerUserId]
         )
         const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`
         const amountKobo = Math.round(amountNaira * 100)
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
              RETURNING *`,
             [
                 invoiceNumber,
-                auth.userId,
+                ctx.effectiveOwnerUserId,
                 merchRes.rows[0]?.id || null,
                 clientName,
                 clientEmail,
@@ -64,14 +64,15 @@ export async function POST(req: NextRequest) {
         )
 
         await writeBankAuditLog({
-            actorId: auth.userId,
-            actorEmail: auth.email,
-            actorRole: auth.role,
+            actorId: ctx.realUserId,
+            actorEmail: ctx.realEmail,
+            actorRole: ctx.activeRole,
             action: "invoice.created",
             entityType: "business_invoice",
             entityId: ins.rows[0].id,
             amountKobo,
-            ipAddress: auth.ipAddress,
+            ipAddress: ctx.ipAddress,
+            metadata: { ownerUserId: ctx.effectiveOwnerUserId, delegated: ctx.isDelegated },
         })
 
         return NextResponse.json({ success: true, invoice: ins.rows[0] }, { status: 201 })
@@ -81,8 +82,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.invoices.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -97,7 +98,7 @@ export async function PATCH(req: NextRequest) {
              SET status = $1, paid_at = CASE WHEN $1 = 'paid' THEN NOW() ELSE paid_at END, updated_at = NOW()
              WHERE id = $2 AND user_id = $3
              RETURNING *`,
-            [status, Number(id), auth.userId]
+            [status, Number(id), ctx.effectiveOwnerUserId]
         )
         if (upd.rows.length === 0) {
             return NextResponse.json({ error: "Invoice not found or forbidden." }, { status: 404 })

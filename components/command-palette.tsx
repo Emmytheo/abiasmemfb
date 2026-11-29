@@ -27,7 +27,9 @@ import {
     Store,
 } from "lucide-react"
 import { useBankProfile } from "@/context/bank-profile-context"
+import { useScope } from "@/context/scope-context"
 import type { ModuleKey } from "@/lib/banking/bank-profiles"
+import type { CapabilityKey } from "@/lib/auth/access-matrix"
 
 interface CommandItem {
     id: string
@@ -37,54 +39,57 @@ interface CommandItem {
     group: string
     icon: React.ElementType
     moduleKey?: ModuleKey
+    requiredCapabilities?: CapabilityKey[]
     keywords?: string
 }
 
 const ADMIN_COMMANDS: CommandItem[] = [
-    { id: "adm-home", label: "Central Command Dashboard", hint: "Live KPIs, deposits, loan book & health", href: "/dashboard", group: "Command & Ops", icon: LayoutDashboard, keywords: "home overview kpi" },
-    { id: "adm-teller", label: "Teller Cash-In / Cash-Out Desk", hint: "Post live atomic deposits, withdrawals & PND", href: "/dashboard/operations", group: "Command & Ops", icon: Landmark, keywords: "teller deposit withdrawal freeze pnd" },
-    { id: "adm-approvals", label: "Maker-Checker Approvals Queue", hint: "Review dual-control items & funding requests", href: "/dashboard/operations?tab=approvals", group: "Command & Ops", icon: ShieldCheck, keywords: "approve checker funding verify" },
-    { id: "adm-recon", label: "Trial Balance & Reconciliation", hint: "Run live SQL asset vs liability checks", href: "/dashboard/operations?tab=reconciliation", group: "Command & Ops", icon: RefreshCw, keywords: "balance ledger trial recon" },
-    { id: "adm-audit", label: "Immutable Audit Trail (CSV)", hint: "Inspect & export all admin mutations", href: "/dashboard/operations?tab=audit", group: "Command & Ops", icon: FileText, keywords: "logs security compliance cbn" },
-    { id: "adm-schools", label: "School Manager & Campus Banking", hint: "Schools, parent-child pocket sub-accounts, tuition & NFC tags", href: "/dashboard/schools", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "school student pocket money tuition fees nfc rfid" },
-    { id: "adm-school-pos", label: "Campus Shop POS Terminal", hint: "Contactless NFC/RFID billing for school cafeterias & shops", href: "/dashboard/schools/pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "campus pos cafeteria tuckshop snacks nfc tap" },
-    { id: "adm-copteller", label: "Copteller Cooperative Bridge", hint: "Live cooperatives, HP loans & CBN returns", href: "/dashboard/copteller", group: "Digital Hub", icon: Globe, moduleKey: "coptellerBridge", keywords: "coop union copteller hire purchase" },
-    { id: "adm-esusu", label: "Esusu Cooperatives Admin", hint: "Manage rotational thrift cycles & payouts", href: "/dashboard/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", keywords: "ajo thrift savings" },
-    { id: "adm-agency", label: "POS Agency Fleet & Commissions", hint: "Approve POS terminals & agent splits", href: "/dashboard/agency", group: "Digital Hub", icon: Landmark, moduleKey: "agencyPos", keywords: "pos terminal agent" },
-    { id: "adm-cards", label: "Smart Cards Registry", hint: "Freeze/unfreeze & monitor issued debit cards", href: "/dashboard/cards", group: "Digital Hub", icon: CreditCard, moduleKey: "smartCards", keywords: "verve visa mastercard" },
-    { id: "adm-merchant", label: "Merchant KYB & Settlements", hint: "Verify SME merchants & API gateways", href: "/dashboard/merchant", group: "Digital Hub", icon: Briefcase, moduleKey: "merchantApiAndPayroll", keywords: "sme checkout webhook" },
-    { id: "adm-accounts", label: "Customer Accounts Directory", hint: "Inspect NUBAN ledgers & statuses", href: "/products/accounts", group: "Core Ledger", icon: Wallet, keywords: "nuban savings current" },
-    { id: "adm-loans", label: "Loan Book & Facilities", hint: "Manage active & pending credit lines", href: "/products/loans", group: "Core Ledger", icon: CreditCard, keywords: "credit facility interest" },
-    { id: "adm-apps", label: "Product Applications", hint: "Approve or reject customer applications", href: "/products/applications", group: "Core Ledger", icon: FileText, keywords: "onboarding request" },
-    { id: "adm-customers", label: "Customer Registry & KYC", hint: "Customer profiles, BVN & risk tiers", href: "/customers", group: "Core Ledger", icon: Users, keywords: "bvn kyc users" },
-    { id: "adm-profiles", label: "White-Label Bank Profile Studio", hint: "Swap active bank, palette & modules globally", href: "/settings/bank-profiles", group: "Configuration", icon: Building2, keywords: "whitelabel template maxitrust navy abia" },
-    { id: "adm-workflows", label: "Workflow Orchestration Engine", hint: "Qore endpoints, SDL & scheduled jobs", href: "/workflows", group: "Configuration", icon: Workflow, moduleKey: "workflowEngine", keywords: "automation cron qore" },
+    { id: "adm-home", label: "Central Command Dashboard", hint: "Live KPIs, deposits, loan book & health", href: "/dashboard", group: "Command & Ops", icon: LayoutDashboard, requiredCapabilities: ["bank.dashboard.view"], keywords: "home overview kpi" },
+    { id: "adm-rbac", label: "Access Matrix & Role Governance", hint: "21 personas × 60 capabilities, RBAC & live role tester", href: "/dashboard/access-matrix", group: "Command & Ops", icon: ShieldCheck, requiredCapabilities: ["bank.dashboard.view", "bank.audit.view", "bank.access_matrix.manage"], keywords: "rbac access matrix roles permissions security" },
+    { id: "adm-teller", label: "Teller Cash-In / Cash-Out Desk", hint: "Post live atomic deposits, withdrawals & PND", href: "/dashboard/operations", group: "Command & Ops", icon: Landmark, requiredCapabilities: ["bank.teller.view", "bank.teller.post"], keywords: "teller deposit withdrawal freeze pnd" },
+    { id: "adm-approvals", label: "Maker-Checker Approvals Queue", hint: "Review dual-control items & funding requests", href: "/dashboard/operations?tab=approvals", group: "Command & Ops", icon: ShieldCheck, requiredCapabilities: ["bank.approvals.view"], keywords: "approve checker funding verify" },
+    { id: "adm-recon", label: "Trial Balance & Reconciliation", hint: "Run live SQL asset vs liability checks", href: "/dashboard/operations?tab=reconciliation", group: "Command & Ops", icon: RefreshCw, requiredCapabilities: ["bank.treasury.view", "bank.eod.view"], keywords: "balance ledger trial recon" },
+    { id: "adm-audit", label: "Immutable Audit Trail (CSV)", hint: "Inspect & export all admin mutations", href: "/dashboard/operations?tab=audit", group: "Command & Ops", icon: FileText, requiredCapabilities: ["bank.audit.view"], keywords: "logs security compliance cbn" },
+    { id: "adm-schools", label: "School Manager & Campus Banking", hint: "Schools, parent-child pocket sub-accounts, tuition & NFC tags", href: "/dashboard/schools", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", requiredCapabilities: ["school.console.view"], keywords: "school student pocket money tuition fees nfc rfid" },
+    { id: "adm-school-pos", label: "Campus Shop POS Terminal", hint: "Contactless NFC/RFID billing for school cafeterias & shops", href: "/dashboard/schools/pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", requiredCapabilities: ["shop.pos.charge", "school.console.view"], keywords: "campus pos cafeteria tuckshop snacks nfc tap" },
+    { id: "adm-copteller", label: "Copteller Cooperative Bridge", hint: "Live cooperatives, HP loans & CBN returns", href: "/dashboard/copteller", group: "Digital Hub", icon: Globe, moduleKey: "coptellerBridge", requiredCapabilities: ["bank.copteller.view"], keywords: "coop union copteller hire purchase" },
+    { id: "adm-esusu", label: "Esusu Cooperatives Admin", hint: "Manage rotational thrift cycles & payouts", href: "/dashboard/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", requiredCapabilities: ["bank.dashboard.view"], keywords: "ajo thrift savings" },
+    { id: "adm-agency", label: "POS Agency Fleet & Commissions", hint: "Approve POS terminals & agent splits", href: "/dashboard/agency", group: "Digital Hub", icon: Landmark, moduleKey: "agencyPos", requiredCapabilities: ["bank.dashboard.view"], keywords: "pos terminal agent" },
+    { id: "adm-cards", label: "Smart Cards Registry", hint: "Freeze/unfreeze & monitor issued debit cards", href: "/dashboard/cards", group: "Digital Hub", icon: CreditCard, moduleKey: "smartCards", requiredCapabilities: ["bank.customers.manage", "bank.audit.view"], keywords: "verve visa mastercard" },
+    { id: "adm-merchant", label: "Merchant KYB & Settlements", hint: "Verify SME merchants & API gateways", href: "/dashboard/merchant", group: "Digital Hub", icon: Briefcase, moduleKey: "merchantApiAndPayroll", requiredCapabilities: ["bank.customers.manage", "bank.audit.view"], keywords: "sme checkout webhook" },
+    { id: "adm-accounts", label: "Customer Accounts Directory", hint: "Inspect NUBAN ledgers & statuses", href: "/products/accounts", group: "Core Ledger", icon: Wallet, requiredCapabilities: ["bank.teller.view", "bank.customers.manage", "bank.audit.view"], keywords: "nuban savings current" },
+    { id: "adm-loans", label: "Loan Book & Facilities", hint: "Manage active & pending credit lines", href: "/products/loans", group: "Core Ledger", icon: CreditCard, requiredCapabilities: ["bank.customers.manage", "bank.audit.view"], keywords: "credit facility interest" },
+    { id: "adm-apps", label: "Product Applications", hint: "Approve or reject customer applications", href: "/products/applications", group: "Core Ledger", icon: FileText, requiredCapabilities: ["bank.customers.manage", "bank.approvals.view"], keywords: "onboarding request" },
+    { id: "adm-customers", label: "Customer Registry & KYC", hint: "Customer profiles, BVN & risk tiers", href: "/customers", group: "Core Ledger", icon: Users, requiredCapabilities: ["bank.customers.manage", "bank.audit.view"], keywords: "bvn kyc users" },
+    { id: "adm-profiles", label: "White-Label Bank Profile Studio", hint: "Swap active bank, palette & modules globally", href: "/settings/bank-profiles", group: "Configuration", icon: Building2, requiredCapabilities: ["bank.whitelabel.manage"], keywords: "whitelabel template maxitrust navy abia" },
+    { id: "adm-workflows", label: "Workflow Orchestration Engine", hint: "Qore endpoints, SDL & scheduled jobs", href: "/workflows", group: "Configuration", icon: Workflow, moduleKey: "workflowEngine", requiredCapabilities: ["bank.workflows.manage"], keywords: "automation cron qore" },
 ]
 
 const CLIENT_COMMANDS: CommandItem[] = [
-    { id: "cli-home", label: "Banking Overview", hint: "Portfolio value, accounts & recent activity", href: "/client-dashboard", group: "Banking", icon: LayoutDashboard, keywords: "home balance portfolio" },
-    { id: "cli-fund", label: "Fund Account", hint: "NUBAN deposit, Paystack or Teller verification", href: "/pay/fund", group: "Banking", icon: Wallet, keywords: "deposit topup paystack" },
-    { id: "cli-transfer", label: "Transfer Funds", hint: "Instant intra-bank & inter-bank transfers", href: "/client-dashboard/transfers", group: "Banking", icon: Send, keywords: "send money nip" },
-    { id: "cli-txs", label: "Transaction History", hint: "Receipts & statement audit log", href: "/client-dashboard/transactions", group: "Banking", icon: Receipt, keywords: "history statement" },
-    { id: "cli-standing", label: "Standing Orders", hint: "Automated recurring transfers", href: "/client-dashboard/standing-orders", group: "Banking", icon: RefreshCw, keywords: "recurring schedule" },
-    { id: "cli-schools", label: "Family & School Manager", hint: "Kids pocket sub-accounts, NFC cards & school fees", href: "/school-manager", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "school children pocket money allowance fees nfc" },
-    { id: "cli-school-office", label: "School Management & Offices", hint: "Principal, Bursar, Registrar & Welfare/Feeding desks", href: "/school-office", group: "Digital Hub", icon: Building2, moduleKey: "schoolCollections", keywords: "principal bursar registrar matron welfare school office" },
-    { id: "cli-campus-vendor", label: "Campus Shop Owner Portal", hint: "Shop settlement NUBAN, live menu catalog, refunds & cashiers", href: "/campus-vendor", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "vendor cafeteria tuckshop bookshop catalog refund" },
-    { id: "cli-student-pass", label: "Student Pocket Companion", hint: "Kid-safe digital QR/NFC pass, allowance meter & self-freeze", href: "/student-portal", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", keywords: "student child pass qr balance pin freeze" },
-    { id: "cli-school-pos", label: "Campus Shop POS", hint: "Tap student NFC card or QR pass at school shops", href: "/school-pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", keywords: "campus shop pos cafeteria snacks nfc" },
-    { id: "cli-cards", label: "Smart Cards", hint: "Issue virtual cards, freeze & daily caps", href: "/my-cards", group: "Digital Hub", icon: CreditCard, moduleKey: "smartCards", keywords: "atm pos visa verve pin" },
-    { id: "cli-esusu", label: "Digital Esusu & Savings Vaults", hint: "Personal Ajo goals & cooperative rotations", href: "/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", keywords: "ajo thrift savings" },
-    { id: "cli-invoices", label: "SME Invoices & Billing", hint: "Create, share & settle business invoices", href: "/client-dashboard/invoices", group: "Business & Merchant", icon: Receipt, moduleKey: "merchantApiAndPayroll", keywords: "billing client invoice" },
-    { id: "cli-merchant", label: "Merchant API & Webhooks", hint: "Cryptographic keys & signed webhook logs", href: "/merchant", group: "Business & Merchant", icon: Briefcase, moduleKey: "merchantApiAndPayroll", keywords: "api key checkout" },
-    { id: "cli-payroll", label: "Bulk HR Payroll", hint: "Upload CSV & disburse staff salaries", href: "/merchant/payroll", group: "Business & Merchant", icon: Users, moduleKey: "merchantApiAndPayroll", keywords: "salary csv batch" },
-    { id: "cli-team", label: "Team Directory", hint: "Manage business staff roles & access", href: "/merchant/team", group: "Business & Merchant", icon: Building2, moduleKey: "merchantApiAndPayroll", keywords: "staff members" },
-    { id: "cli-agency", label: "Agency Banking POS", hint: "POS cash-out & 70/30 commission journal", href: "/agency", group: "Digital Hub", icon: Landmark, moduleKey: "agencyPos", keywords: "pos cashout float" },
-    { id: "cli-settings", label: "Security, PIN & Preferences", hint: "Set 4-digit transaction PIN & alerts", href: "/settings", group: "Account", icon: Settings, keywords: "pin security notification" },
+    { id: "cli-home", label: "Banking Overview", hint: "Portfolio value, accounts & recent activity", href: "/client-dashboard", group: "Banking", icon: LayoutDashboard, requiredCapabilities: ["retail.accounts.view", "business.overview.view"], keywords: "home balance portfolio" },
+    { id: "cli-fund", label: "Fund Account", hint: "NUBAN deposit, Paystack or Teller verification", href: "/pay/fund", group: "Banking", icon: Wallet, requiredCapabilities: ["retail.accounts.view"], keywords: "deposit topup paystack" },
+    { id: "cli-transfer", label: "Transfer Funds", hint: "Instant intra-bank & inter-bank transfers", href: "/client-dashboard/transfers", group: "Banking", icon: Send, requiredCapabilities: ["retail.transfers.execute", "business.transfers.execute"], keywords: "send money nip" },
+    { id: "cli-txs", label: "Transaction History", hint: "Receipts & statement audit log", href: "/client-dashboard/transactions", group: "Banking", icon: Receipt, requiredCapabilities: ["retail.accounts.view", "business.overview.view"], keywords: "history statement" },
+    { id: "cli-standing", label: "Standing Orders", hint: "Automated recurring transfers", href: "/client-dashboard/standing-orders", group: "Banking", icon: RefreshCw, requiredCapabilities: ["retail.transfers.execute"], keywords: "recurring schedule" },
+    { id: "cli-schools", label: "Family & School Manager", hint: "Kids pocket sub-accounts, NFC cards & school fees", href: "/school-manager", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", requiredCapabilities: ["parent.portal.view"], keywords: "school children pocket money allowance fees nfc" },
+    { id: "cli-school-office", label: "School Management & Offices", hint: "Principal, Bursar, Registrar & Welfare/Feeding desks", href: "/school-office", group: "Digital Hub", icon: Building2, moduleKey: "schoolCollections", requiredCapabilities: ["school.office.view"], keywords: "principal bursar registrar matron welfare school office" },
+    { id: "cli-campus-vendor", label: "Campus Shop Owner Portal", hint: "Shop settlement NUBAN, live menu catalog, refunds & cashiers", href: "/campus-vendor", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", requiredCapabilities: ["shop.portal.view"], keywords: "vendor cafeteria tuckshop bookshop catalog refund" },
+    { id: "cli-student-pass", label: "Student Pocket Companion", hint: "Kid-safe digital QR/NFC pass, allowance meter & self-freeze", href: "/student-portal", group: "Digital Hub", icon: GraduationCap, moduleKey: "schoolCollections", requiredCapabilities: ["student.pass.view"], keywords: "student child pass qr balance pin freeze" },
+    { id: "cli-school-pos", label: "Campus Shop POS", hint: "Tap student NFC card or QR pass at school shops", href: "/school-pos", group: "Digital Hub", icon: Store, moduleKey: "schoolCollections", requiredCapabilities: ["shop.pos.charge"], keywords: "campus shop pos cafeteria snacks nfc" },
+    { id: "cli-cards", label: "Smart Cards", hint: "Issue virtual cards, freeze & daily caps", href: "/my-cards", group: "Digital Hub", icon: CreditCard, moduleKey: "smartCards", requiredCapabilities: ["retail.cards.manage"], keywords: "atm pos visa verve pin" },
+    { id: "cli-esusu", label: "Digital Esusu & Savings Vaults", hint: "Personal Ajo goals & cooperative rotations", href: "/esusu", group: "Digital Hub", icon: Users, moduleKey: "cooperativeEsusu", requiredCapabilities: ["coop.cycles.view"], keywords: "ajo thrift savings" },
+    { id: "cli-invoices", label: "SME Invoices & Billing", hint: "Create, share & settle business invoices", href: "/client-dashboard/invoices", group: "Business & Merchant", icon: Receipt, moduleKey: "merchantApiAndPayroll", requiredCapabilities: ["business.invoices.view"], keywords: "billing client invoice" },
+    { id: "cli-merchant", label: "Merchant API & Webhooks", hint: "Cryptographic keys & signed webhook logs", href: "/merchant", group: "Business & Merchant", icon: Briefcase, moduleKey: "merchantApiAndPayroll", requiredCapabilities: ["business.api_keys.manage", "business.webhooks.manage"], keywords: "api key checkout" },
+    { id: "cli-payroll", label: "Bulk HR Payroll", hint: "Upload CSV & disburse staff salaries", href: "/merchant/payroll", group: "Business & Merchant", icon: Users, moduleKey: "merchantApiAndPayroll", requiredCapabilities: ["business.payroll.view"], keywords: "salary csv batch" },
+    { id: "cli-team", label: "Team Directory", hint: "Manage business staff roles & access", href: "/merchant/team", group: "Business & Merchant", icon: Building2, moduleKey: "merchantApiAndPayroll", requiredCapabilities: ["business.team.view"], keywords: "staff members" },
+    { id: "cli-agency", label: "Agency Banking POS", hint: "POS cash-out & 70/30 commission journal", href: "/agency", group: "Digital Hub", icon: Landmark, moduleKey: "agencyPos", requiredCapabilities: ["agency.pos.view"], keywords: "pos cashout float" },
+    { id: "cli-settings", label: "Security, PIN & Preferences", hint: "Set 4-digit transaction PIN & alerts", href: "/settings", group: "Account", icon: Settings, requiredCapabilities: ["retail.accounts.view", "business.overview.view"], keywords: "pin security notification" },
 ]
 
 export function CommandPalette({ role = "admin" }: { role?: "admin" | "client" }) {
     const router = useRouter()
     const { activeProfile } = useBankProfile()
+    const { accessContext, hasAnyCapability } = useScope()
     const [open, setOpen] = React.useState(false)
     const [query, setQuery] = React.useState("")
     const [selectedIdx, setSelectedIdx] = React.useState(0)
@@ -93,8 +98,14 @@ export function CommandPalette({ role = "admin" }: { role?: "admin" | "client" }
     const items = React.useMemo(() => {
         const source = role === "admin" ? ADMIN_COMMANDS : CLIENT_COMMANDS
         const mods = activeProfile.enabledModules
-        return source.filter((item) => !item.moduleKey || mods[item.moduleKey])
-    }, [role, activeProfile.enabledModules])
+        return source.filter((item) => {
+            if (item.moduleKey && !mods[item.moduleKey]) return false
+            if (accessContext && item.requiredCapabilities && item.requiredCapabilities.length > 0) {
+                return hasAnyCapability(item.requiredCapabilities)
+            }
+            return true
+        })
+    }, [role, activeProfile.enabledModules, accessContext, hasAnyCapability])
 
     const filtered = React.useMemo(() => {
         const q = query.trim().toLowerCase()

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import crypto from "crypto"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { queryBankSuite, withBankSuiteTransaction } from "@/lib/banking/db-pool"
 import { writeBankAuditLog } from "@/lib/banking/ledger-engine"
 import { intraBankTransfer } from "@/lib/api/adapters/qore/actions"
@@ -14,8 +14,9 @@ import { intraBankTransfer } from "@/lib/api/adapters/qore/actions"
  */
 export async function POST(req: NextRequest) {
     try {
-        const auth = await requireAuthenticatedUser(req)
-        if (auth instanceof NextResponse) return auth
+        const ctx = await requireCapability(req, "agency.pos.transact")
+        if (ctx instanceof NextResponse) return ctx
+        const auth = ctx.auth
 
         const body = await req.json().catch(() => ({}))
         const { terminal_id, amount, card_number_masked, card_id, pin_block } = body
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
         if (!terminal) {
             return NextResponse.json({ error: "POS terminal not found." }, { status: 404 })
         }
-        if (!auth.isAdmin && String(terminal.user_id) !== auth.userId) {
+        if (!ctx.isEffectiveSuperadmin && String(terminal.user_id) !== ctx.effectiveOwnerUserId) {
             return NextResponse.json(
                 { error: "Forbidden: Terminal is not assigned to your agent profile." },
                 { status: 403 }

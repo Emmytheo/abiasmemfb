@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { hasCapability, requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import { writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, [
+        "business.overview.view",
+        "business.api_keys.manage",
+        "business.webhooks.manage",
+    ])
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -16,7 +20,7 @@ export async function GET(req: NextRequest) {
              FROM public.merchant_profiles mp
              LEFT JOIN public.accounts a ON a.id = mp.settlement_account_id
              WHERE mp.user_id = $1 LIMIT 1`,
-            [auth.userId]
+            [ctx.effectiveOwnerUserId]
         )
         const profile = profRes.rows[0] || null
         if (!profile) {
@@ -29,12 +33,15 @@ export async function GET(req: NextRequest) {
             })
         }
 
+        const canSeeKeys = hasCapability(ctx, "business.api_keys.manage")
         const [keysRes, checkoutsRes, deliveriesRes] = await Promise.all([
-            queryBankSuite(
-                `SELECT id, key_prefix, key_type, is_active, created_at
-                 FROM public.merchant_api_keys WHERE merchant_id = $1 ORDER BY created_at DESC LIMIT 20`,
-                [profile.id]
-            ),
+            canSeeKeys
+                ? queryBankSuite(
+                      `SELECT id, key_prefix, key_type, is_active, created_at
+                       FROM public.merchant_api_keys WHERE merchant_id = $1 ORDER BY created_at DESC LIMIT 20`,
+                      [profile.id]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
             queryBankSuite(
                 `SELECT id, amount, currency, customer_email, reference, status, created_at
                  FROM public.merchant_checkouts WHERE merchant_id = $1 ORDER BY created_at DESC LIMIT 50`,
@@ -53,6 +60,8 @@ export async function GET(req: NextRequest) {
             apiKeys: keysRes.rows,
             checkouts: checkoutsRes.rows,
             webhookDeliveries: deliveriesRes.rows,
+            canManageKeys: canSeeKeys,
+            canManageWebhooks: hasCapability(ctx, "business.webhooks.manage"),
         })
     } catch (err: any) {
         return NextResponse.json({ error: err.message }, { status: 500 })
@@ -60,8 +69,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.webhooks.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
@@ -75,21 +84,21 @@ export async function PATCH(req: NextRequest) {
 
         const upd = await queryBankSuite(
             `UPDATE public.merchant_profiles SET webhook_url = $1, updated_at = NOW() WHERE user_id = $2 RETURNING *`,
-            [webhookUrl, auth.userId]
+            [webhookUrl, ctx.effectiveOwnerUserId]
         )
         if (upd.rows.length === 0) {
             return NextResponse.json({ error: "Initialize your Merchant Profile first by generating API keys." }, { status: 404 })
         }
 
         await writeBankAuditLog({
-            actorId: auth.userId,
-            actorEmail: auth.email,
-            actorRole: auth.role,
+            actorId: ctx.realUserId,
+            actorEmail: ctx.realEmail,
+            actorRole: ctx.activeRole,
             action: "merchant.webhook.updated",
             entityType: "merchant_profile",
             entityId: upd.rows[0].id,
-            ipAddress: auth.ipAddress,
-            afterState: { webhook_url: webhookUrl },
+            ipAddress: ctx.ipAddress,
+            afterState: { webhook_url: webhookUrl, ownerUserId: ctx.effectiveOwnerUserId },
         })
 
         return NextResponse.json({ success: true, profile: upd.rows[0] })

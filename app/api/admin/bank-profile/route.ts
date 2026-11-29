@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath, revalidateTag } from "next/cache"
-import { createClient } from "@/lib/supabase/server"
+import { requireCapability } from "@/lib/auth/access-engine"
 import {
     BANK_PROFILE_COOKIE,
     DEFAULT_BANK_PROFILE_ID,
@@ -39,17 +39,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
     try {
-        const supabase = await createClient()
-        const {
-            data: { user },
-        } = await supabase.auth.getUser()
-
-        if (!user || user.user_metadata?.role !== "admin") {
-            return NextResponse.json(
-                { error: "Unauthorized: Superadmin access required to swap bank profiles." },
-                { status: 403 }
-            )
-        }
+        const ctx = await requireCapability(req, "bank.whitelabel.manage")
+        if (ctx instanceof NextResponse) return ctx
+        const user = { email: ctx.realEmail }
 
         const body = await req.json().catch(() => ({}))
         const scope: "global" | "preview" = body.scope === "preview" ? "preview" : "global"

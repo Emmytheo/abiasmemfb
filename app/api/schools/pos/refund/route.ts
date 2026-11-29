@@ -1,36 +1,42 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
 import {
-    refundCampusPosSale,
-    resolveUserSchoolPersonas,
-} from "@/lib/banking/school-persona-server"
+    assertSchoolEntityScope,
+    assertShopEntityScope,
+    requireCapability,
+} from "@/lib/auth/access-engine"
+import { queryBankSuite } from "@/lib/banking/db-pool"
+import { refundCampusPosSale } from "@/lib/banking/school-persona-server"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "shop.pos.refund")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
-        const { activePersona, personas } = await resolveUserSchoolPersonas(auth)
-        const allowed = ["bank_superadmin", "bank_staff", "school_principal", "shop_owner"]
-        if (!auth.isAdmin && !personas.some((p) => allowed.includes(p.officeRole))) {
-            return NextResponse.json({ error: "Forbidden: Shop Owner or Bank Officer privileges required for POS refunds." }, { status: 403 })
-        }
-        if (activePersona?.officeRole === "shop_cashier") {
-            return NextResponse.json({ error: "Cashiers cannot issue refunds; switch to Shop Owner or Bank Staff." }, { status: 403 })
-        }
-
         const body = await req.json().catch(() => ({}))
         const schoolTxId = Number(body.school_tx_id || body.transaction_id)
         if (!schoolTxId) return NextResponse.json({ error: "school_tx_id is required." }, { status: 400 })
 
+        // Verify the sale belongs to the caller's shop / school scope
+        const txCheck = await queryBankSuite(
+            `SELECT school_id, shop_id FROM public.bs_school_transactions WHERE id = $1 LIMIT 1`,
+            [schoolTxId]
+        )
+        const txRow = txCheck.rows[0]
+        if (!txRow) return NextResponse.json({ error: "POS transaction not found." }, { status: 404 })
+
+        const shopErr = assertShopEntityScope(ctx, txRow.shop_id)
+        if (shopErr) return shopErr
+        const schoolErr = assertSchoolEntityScope(ctx, txRow.school_id)
+        if (schoolErr) return schoolErr
+
         const refund = await refundCampusPosSale({
             schoolTxId,
             reason: body.reason,
-            actorId: auth.userId,
-            actorEmail: auth.email,
-            ipAddress: auth.ipAddress,
+            actorId: ctx.realUserId,
+            actorEmail: ctx.activeProfile.email || ctx.realEmail,
+            ipAddress: ctx.ipAddress,
         })
         return NextResponse.json({ success: true, refund })
     } catch (err: any) {

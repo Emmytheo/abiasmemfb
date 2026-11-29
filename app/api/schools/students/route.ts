@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import {
+    assertSchoolEntityScope,
+    requireCapability,
+} from "@/lib/auth/access-engine"
 import {
     enrollStudentWithPocketAccount,
     updateStudentControls,
@@ -8,13 +11,17 @@ import {
 export const dynamic = "force-dynamic"
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "school.students.enroll")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
+        const schoolId = Number(body.school_id || body.schoolId || ctx.effectiveSchoolId)
+        const scopeErr = assertSchoolEntityScope(ctx, schoolId)
+        if (scopeErr) return scopeErr
+
         const result = await enrollStudentWithPocketAccount({
-            schoolId: Number(body.school_id || body.schoolId),
+            schoolId,
             firstName: body.first_name || body.firstName,
             lastName: body.last_name || body.lastName,
             classGrade: body.class_grade || body.classGrade,
@@ -55,21 +62,26 @@ export async function POST(req: NextRequest) {
                 body.initial_funding_naira && Number(body.initial_funding_naira) > 0
                     ? Math.round(Number(body.initial_funding_naira) * 100)
                     : undefined,
-            actorUserId: auth.userId,
-            actorEmail: auth.email,
-            isAdmin: auth.isAdmin,
-            ipAddress: auth.ipAddress,
+            actorUserId: ctx.effectiveOwnerUserId,
+            actorEmail: ctx.realEmail,
+            isAdmin: ctx.isEffectiveBankStaff || ctx.activeRole === "school_registrar" || ctx.activeRole === "school_principal",
+            ipAddress: ctx.ipAddress,
         })
         return NextResponse.json({ success: true, ...result }, { status: 201 })
     } catch (err: any) {
+        const status = err.message?.startsWith("Forbidden") ? 403 : 400
         console.error("[POST /api/schools/students]", err)
-        return NextResponse.json({ error: err.message || "Failed to enroll student." }, { status: 400 })
+        return NextResponse.json({ error: err.message || "Failed to enroll student." }, { status })
     }
 }
 
+/**
+ * PATCH /api/schools/students -> Configure child spend limits, allowed categories, PIN rules, or Freeze/Unfreeze.
+ * Strictly requires `parent.controls.manage`! Students CANNOT unfreeze own card or raise limits!
+ */
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "parent.controls.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
@@ -104,14 +116,15 @@ export async function PATCH(req: NextRequest) {
             autoAllowanceFrequency: body.auto_allowance_frequency,
             isFrozen: body.is_frozen !== undefined ? Boolean(body.is_frozen) : undefined,
             newPin: body.new_pin || undefined,
-            actorUserId: auth.userId,
-            actorEmail: auth.email,
-            isAdmin: auth.isAdmin,
-            ipAddress: auth.ipAddress,
+            actorUserId: ctx.effectiveOwnerUserId,
+            actorEmail: ctx.realEmail,
+            isAdmin: ctx.isEffectiveBankStaff,
+            ipAddress: ctx.ipAddress,
         })
         return NextResponse.json({ success: true, student: updated })
     } catch (err: any) {
+        const status = err.message?.startsWith("Forbidden") ? 403 : 400
         console.error("[PATCH /api/schools/students]", err)
-        return NextResponse.json({ error: err.message || "Failed to update student controls." }, { status: 400 })
+        return NextResponse.json({ error: err.message || "Failed to update student controls." }, { status })
     }
 }

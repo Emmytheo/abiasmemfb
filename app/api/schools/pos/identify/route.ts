@@ -1,18 +1,25 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import {
+    assertShopEntityScope,
+    requireCapability,
+} from "@/lib/auth/access-engine"
 import { identifyStudentForPos } from "@/lib/banking/school-manager-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "shop.pos.identify")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
+        const shopId = body.shop_id ? Number(body.shop_id) : ctx.effectiveShopId || undefined
+        const scopeErr = assertShopEntityScope(ctx, shopId)
+        if (scopeErr) return scopeErr
+
         const result = await identifyStudentForPos({
             identifier: String(body.identifier || ""),
-            shopId: body.shop_id ? Number(body.shop_id) : undefined,
+            shopId,
             cartTotalKobo: body.cart_total_kobo ? Number(body.cart_total_kobo) : undefined,
         })
         return NextResponse.json({ success: true, ...result })

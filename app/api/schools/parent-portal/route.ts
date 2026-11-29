@@ -1,19 +1,20 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { getParentSchoolPortalSnapshot } from "@/lib/banking/school-manager-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "parent.portal.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
-        const requestedParentId = auth.isAdmin
+        const requestedParentId = ctx.isEffectiveBankStaff
             ? req.nextUrl.searchParams.get("parent_user_id") || undefined
             : undefined
-        const snapshot = await getParentSchoolPortalSnapshot(auth.userId, {
-            isAdmin: auth.isAdmin,
+
+        const snapshot = await getParentSchoolPortalSnapshot(ctx.effectiveOwnerUserId, {
+            isAdmin: ctx.isEffectiveBankStaff,
             overrideParentUserId: requestedParentId,
         })
         return NextResponse.json({ success: true, ...snapshot })

@@ -33,6 +33,7 @@ const CAMPUS_CATEGORIES = [
 
 export function StudentPocketPortal() {
     const [loading, setLoading] = React.useState(true)
+    const [requiresKioskSignIn, setRequiresKioskSignIn] = React.useState(false)
     const [data, setData] = React.useState<any>(null)
     const [selectedStudentId, setSelectedStudentId] = React.useState<string>("")
     const [showPinLogin, setShowPinLogin] = React.useState(false)
@@ -49,7 +50,13 @@ export function StudentPocketPortal() {
                 : "/api/schools/student-portal"
             const res = await fetch(url, { cache: "no-store" })
             const json = await res.json()
+            if (res.status === 401) {
+                setRequiresKioskSignIn(true)
+                setData(null)
+                return
+            }
             if (!res.ok) throw new Error(json.error || "Unable to load Student Pocket Pass")
+            setRequiresKioskSignIn(false)
             setData(json)
             if (json.student?.id) setSelectedStudentId(String(json.student.id))
         } catch (err: any) {
@@ -67,6 +74,24 @@ export function StudentPocketPortal() {
         e.preventDefault()
         setBusy(true)
         try {
+            if (requiresKioskSignIn) {
+                const sessRes = await fetch("/api/schools/student-portal/session", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        admission_number: admInput,
+                        student_pin: pinInput,
+                    }),
+                })
+                const sessJson = await sessRes.json()
+                if (!sessRes.ok) throw new Error(sessJson.error || "Student Pass sign-in failed")
+                setPinInput("")
+                setShowPinLogin(false)
+                toast.success(`Signed in as ${sessJson.student.fullName}!`)
+                await loadStudent()
+                return
+            }
+
             const res = await fetch("/api/schools/student-portal", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -85,6 +110,18 @@ export function StudentPocketPortal() {
             toast.success(`Welcome back, ${json.student.firstName}!`)
         } catch (err: any) {
             toast.error(err.message)
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const handleStudentSignOut = async () => {
+        setBusy(true)
+        try {
+            await fetch("/api/schools/student-portal/session", { method: "DELETE" })
+            setData(null)
+            setRequiresKioskSignIn(true)
+            toast.success("Signed out of Student Pocket Pass.")
         } finally {
             setBusy(false)
         }
@@ -125,8 +162,83 @@ export function StudentPocketPortal() {
         ? Math.min(100, Math.round((Number(stu.spentTodayKobo || 0) / Math.max(1, Number(stu.dailyLimitKobo || 1))) * 100))
         : 0
 
+    if (!loading && requiresKioskSignIn) {
+        return (
+            <div className="mx-auto max-w-md my-8 rounded-3xl border border-pink-500/25 bg-card p-6 sm:p-8 shadow-2xl space-y-5">
+                <div className="flex items-center gap-3">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-pink-600 text-white shadow-lg shadow-pink-600/25 shrink-0">
+                        <GraduationCap className="h-6 w-6" />
+                    </div>
+                    <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-pink-600">
+                            Kid-Safe Direct Pass Login
+                        </p>
+                        <h1 className="text-xl font-black tracking-tight">Student Pocket Sign-In</h1>
+                    </div>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                    Sign in directly with your <strong>School Admission Number</strong> and{" "}
+                    <strong>4-Digit Student PIN</strong> to view your pocket balance, QR/NFC pass, and campus receipts — no bank account login required.
+                </p>
+                <form onSubmit={handlePinLogin} className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold">School Admission Number</label>
+                        <Input
+                            value={admInput}
+                            onChange={(e) => setAdmInput(e.target.value)}
+                            placeholder="e.g. AMIA/2026/1041"
+                            required
+                            className="h-11 font-mono font-bold"
+                        />
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-bold">4-Digit Student PIN</label>
+                        <Input
+                            type="password"
+                            maxLength={4}
+                            inputMode="numeric"
+                            value={pinInput}
+                            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                            placeholder="••••"
+                            required
+                            className="h-11 font-mono text-center text-xl tracking-[0.5em]"
+                        />
+                    </div>
+                    <Button
+                        type="submit"
+                        disabled={busy || pinInput.length !== 4}
+                        className="w-full h-11 font-black bg-pink-600 hover:bg-pink-700 text-white rounded-xl"
+                    >
+                        {busy ? "Verifying Student Pass..." : "Unlock My Pocket Pass"}
+                    </Button>
+                </form>
+                <div className="rounded-2xl border border-border/70 bg-muted/40 p-3 text-[11px] text-muted-foreground space-y-1">
+                    <p className="font-bold text-foreground">Strict Child Isolation Policy:</p>
+                    <p>Students can view balance, scan QR pass, and emergency-freeze a lost card. Only parents or bank officers can unfreeze cards, raise limits, or fund pockets.</p>
+                    <p className="font-mono text-[10px] pt-1">Demo pass: AMIA/2026/1041 · PIN 1234</p>
+                </div>
+            </div>
+        )
+    }
+
     return (
         <div className="w-full min-w-0 space-y-5">
+            {data?.isStudentSessionOnly && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-pink-500/25 bg-pink-500/8 px-4 py-2.5 text-xs">
+                    <span className="font-bold text-pink-700 dark:text-pink-300">
+                        Signed in via Isolated Student Pass ({stu?.admissionNumber}) · Zero Access to Parent Accounts
+                    </span>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={handleStudentSignOut}
+                        disabled={busy}
+                        className="h-7 text-[11px] font-bold"
+                    >
+                        Sign Out Student Pass
+                    </Button>
+                </div>
+            )}
             <BankPageHeader
                 badge="Student Pocket Companion · Kid-Safe Pass"
                 livePill={stu?.isFrozen ? "Card Frozen" : "Active Campus Pass"}

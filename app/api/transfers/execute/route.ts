@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { executeAtomicTransfer } from "@/lib/banking/ledger-engine"
 
 export async function POST(req: NextRequest) {
     try {
-        const auth = await requireAuthenticatedUser(req)
-        if (auth instanceof NextResponse) return auth
+        const ctx = await requireCapability(req, [
+            "retail.transfers.execute",
+            "business.transfers.execute",
+        ])
+        if (ctx instanceof NextResponse) return ctx
 
         const body = await req.json().catch(() => ({}))
         const {
@@ -35,11 +38,11 @@ export async function POST(req: NextRequest) {
                 : "internal"
 
         const result = await executeAtomicTransfer({
-            actorUserId: auth.userId,
-            actorEmail: auth.email,
-            actorRole: auth.role,
-            isAdmin: auth.isAdmin,
-            ipAddress: auth.ipAddress,
+            actorUserId: ctx.effectiveOwnerUserId,
+            actorEmail: ctx.realEmail,
+            actorRole: ctx.activeRole,
+            isAdmin: ctx.isEffectiveSuperadmin,
+            ipAddress: ctx.ipAddress,
             sourceAccountId,
             transferType: normalizedType,
             destinationAccount: String(destinationAccount).trim(),

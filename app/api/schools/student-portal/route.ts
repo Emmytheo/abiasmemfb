@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import {
+    assertStudentEntityScope,
+    requireCapability,
+    resolveEffectiveAccess,
+} from "@/lib/auth/access-engine"
 import { queryBankSuite, withBankSuiteTransaction } from "@/lib/banking/db-pool"
 import { ensureSchoolManagerTables } from "@/lib/banking/school-manager-schema"
 import { getStudentCompanionSnapshot } from "@/lib/banking/school-persona-server"
@@ -8,16 +12,28 @@ import { verifyTransactionPin, writeBankAuditLog } from "@/lib/banking/ledger-en
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "student.pass.view", { allowStudentSession: true })
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const sidParam = req.nextUrl.searchParams.get("student_id")
+        const requestedStudentId = sidParam ? Number(sidParam) : ctx.effectiveStudentId || undefined
+
+        const scopeErr = assertStudentEntityScope(ctx, requestedStudentId)
+        if (scopeErr) return scopeErr
+
         const snapshot = await getStudentCompanionSnapshot({
-            auth,
-            studentId: sidParam ? Number(sidParam) : undefined,
+            auth: ctx.isStudentSessionOnly
+                ? null
+                : { ...ctx.auth, userId: ctx.effectiveOwnerUserId, isAdmin: ctx.isEffectiveBankStaff },
+            studentId: requestedStudentId,
         })
-        return NextResponse.json({ success: true, ...snapshot })
+        return NextResponse.json({
+            success: true,
+            isStudentSessionOnly: ctx.isStudentSessionOnly,
+            activeRole: ctx.activeRole,
+            ...snapshot,
+        })
     } catch (err: any) {
         const status = err.message?.startsWith("Forbidden") ? 403 : 400
         return NextResponse.json({ error: err.message || "Unable to load Student Pocket Portal." }, { status })
@@ -26,13 +42,10 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/schools/student-portal ->
- * 1. action === "pin_login": Student Pass Sign-In with Admission Number + 4-Digit Student PIN
+ * 1. action === "pin_login": Student Pass lookup with Admission Number + 4-Digit Student PIN (works even unauthenticated!)
  * 2. action === "self_freeze": Student Emergency "I Lost My Card!" Self-Freeze (strictly FREEZE ONLY; parent/bank must unlock)
  */
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
-
     try {
         await ensureSchoolManagerTables()
         const body = await req.json().catch(() => ({}))
@@ -44,8 +57,9 @@ export async function POST(req: NextRequest) {
             if (!admissionNumber || !/^\d{4}$/.test(studentPin)) {
                 return NextResponse.json({ error: "Valid Admission Number and 4-digit Student PIN are required." }, { status: 400 })
             }
+            const ctx = await resolveEffectiveAccess(req, { allowStudentSession: true })
             const snapshot = await getStudentCompanionSnapshot({
-                auth,
+                auth: ctx && !ctx.isStudentSessionOnly ? ctx.auth : null,
                 admissionNumber,
                 studentPin,
             })
@@ -53,10 +67,15 @@ export async function POST(req: NextRequest) {
         }
 
         if (action === "self_freeze") {
-            const studentId = Number(body.student_id)
+            const ctx = await requireCapability(req, "student.card.self_freeze", { allowStudentSession: true })
+            if (ctx instanceof NextResponse) return ctx
+
+            const studentId = Number(body.student_id || ctx.effectiveStudentId)
             if (!studentId) return NextResponse.json({ error: "student_id is required." }, { status: 400 })
 
-            // Optional PIN check if provided, otherwise require authorized parent/admin/student session
+            const scopeErr = assertStudentEntityScope(ctx, studentId)
+            if (scopeErr) return scopeErr
+
             const stuRes = await queryBankSuite(
                 `SELECT id, first_name, last_name, pocket_account_id, parent_user_id, pin_hash, pin_salt FROM public.bs_school_students WHERE id = $1 LIMIT 1`,
                 [studentId]
@@ -67,7 +86,12 @@ export async function POST(req: NextRequest) {
             if (body.student_pin && stu.pin_hash && stu.pin_salt) {
                 const ok = verifyTransactionPin(String(body.student_pin), stu.pin_hash, stu.pin_salt)
                 if (!ok) return NextResponse.json({ error: "Incorrect 4-digit Student PIN." }, { status: 400 })
-            } else if (!auth.isAdmin && String(stu.parent_user_id) !== String(auth.userId)) {
+            } else if (
+                !ctx.isEffectiveBankStaff &&
+                !ctx.isStudentSessionOnly &&
+                ctx.activeRole !== "student" &&
+                String(stu.parent_user_id) !== String(ctx.effectiveOwnerUserId)
+            ) {
                 return NextResponse.json({ error: "Enter your 4-digit Student PIN to emergency-freeze this card." }, { status: 403 })
             }
 
@@ -77,19 +101,19 @@ export async function POST(req: NextRequest) {
             })
 
             await writeBankAuditLog({
-                actorId: auth.userId,
-                actorEmail: auth.email,
-                actorRole: "student",
+                actorId: ctx.realUserId,
+                actorEmail: ctx.realEmail,
+                actorRole: ctx.activeRole,
                 action: "school.student.emergency_self_freeze",
                 entityType: "school_student",
                 entityId: stu.id,
-                ipAddress: auth.ipAddress,
+                ipAddress: ctx.ipAddress,
             })
 
             return NextResponse.json({
                 success: true,
                 frozen: true,
-                message: `${stu.first_name}'s pocket card has been emergency-frozen. Ask your parent or school bursar/bank to unfreeze once safe.`,
+                message: `${stu.first_name}'s pocket card has been emergency-frozen. Ask your parent or school/bank to unfreeze once safe.`,
             })
         }
 

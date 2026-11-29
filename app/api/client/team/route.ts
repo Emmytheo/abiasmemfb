@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import { writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.team.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
         const res = await queryBankSuite(
             `SELECT * FROM public.banksuite_merchant_team WHERE owner_user_id = $1 ORDER BY created_at DESC`,
-            [auth.userId]
+            [ctx.effectiveOwnerUserId]
         )
         return NextResponse.json({ success: true, members: res.rows })
     } catch (err: any) {
@@ -22,8 +22,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.team.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
         const email = String(body.email || "").trim().toLowerCase()
         const fullName = String(body.full_name || email.split("@")[0] || "Team Member").trim()
         const role = String(body.role || "Cashier").trim()
+        const status = body.status === "Pending" ? "Pending" : "Active"
 
         if (!email || !email.includes("@")) {
             return NextResponse.json({ error: "Valid email address is required." }, { status: 400 })
@@ -38,27 +39,27 @@ export async function POST(req: NextRequest) {
 
         const merchRes = await queryBankSuite(
             `SELECT id FROM public.merchant_profiles WHERE user_id = $1 LIMIT 1`,
-            [auth.userId]
+            [ctx.effectiveOwnerUserId]
         )
 
         const ins = await queryBankSuite(
             `INSERT INTO public.banksuite_merchant_team (owner_user_id, merchant_id, full_name, email, role, status, invited_by_email)
-             VALUES ($1, $2, $3, $4, $5, 'Pending', $6)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (owner_user_id, email)
-             DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role, status = 'Pending', updated_at = NOW()
+             DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role, status = EXCLUDED.status, updated_at = NOW()
              RETURNING *`,
-            [auth.userId, merchRes.rows[0]?.id || null, fullName, email, role, auth.email]
+            [ctx.effectiveOwnerUserId, merchRes.rows[0]?.id || null, fullName, email, role, status, ctx.realEmail]
         )
 
         await writeBankAuditLog({
-            actorId: auth.userId,
-            actorEmail: auth.email,
-            actorRole: auth.role,
+            actorId: ctx.realUserId,
+            actorEmail: ctx.realEmail,
+            actorRole: ctx.activeRole,
             action: "merchant.team.invited",
             entityType: "merchant_team",
             entityId: ins.rows[0].id,
-            ipAddress: auth.ipAddress,
-            afterState: { email, role },
+            ipAddress: ctx.ipAddress,
+            afterState: { email, role, status, ownerUserId: ctx.effectiveOwnerUserId },
         })
 
         return NextResponse.json({ success: true, member: ins.rows[0] }, { status: 201 })
@@ -68,8 +69,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.team.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -81,7 +82,7 @@ export async function PATCH(req: NextRequest) {
             `UPDATE public.banksuite_merchant_team
              SET role = COALESCE($1, role), status = COALESCE($2, status), updated_at = NOW()
              WHERE id = $3 AND owner_user_id = $4 RETURNING *`,
-            [role || null, status || null, Number(id), auth.userId]
+            [role || null, status || null, Number(id), ctx.effectiveOwnerUserId]
         )
         if (upd.rows.length === 0) return NextResponse.json({ error: "Team member not found" }, { status: 404 })
         return NextResponse.json({ success: true, member: upd.rows[0] })
@@ -91,8 +92,8 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "business.team.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -101,7 +102,7 @@ export async function DELETE(req: NextRequest) {
 
         await queryBankSuite(
             `DELETE FROM public.banksuite_merchant_team WHERE id = $1 AND owner_user_id = $2`,
-            [Number(id), auth.userId]
+            [Number(id), ctx.effectiveOwnerUserId]
         )
         return NextResponse.json({ success: true })
     } catch (err: any) {

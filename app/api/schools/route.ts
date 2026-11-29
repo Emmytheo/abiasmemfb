@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { queryBankSuite } from "@/lib/banking/db-pool"
 import {
     getAdminSchoolManagerSnapshot,
@@ -9,8 +9,8 @@ import {
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "school.console.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const [snapshot, memRes] = await Promise.all([
@@ -34,8 +34,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "school.register")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         const body = await req.json().catch(() => ({}))

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { getInstitutionalTreasurySnapshot, postBalancedGlJournal } from "@/lib/banking/gl-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.treasury.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const snapshot = await getInstitutionalTreasurySnapshot()
@@ -18,8 +18,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.treasury.post")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         const body = await req.json().catch(() => ({}))

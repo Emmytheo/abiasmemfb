@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser, requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import {
+    assertSchoolEntityScope,
+    requireCapability,
+} from "@/lib/auth/access-engine"
 import { queryBankSuite } from "@/lib/banking/db-pool"
 import { ensureSchoolManagerTables } from "@/lib/banking/school-manager-schema"
 import { registerCampusShop } from "@/lib/banking/school-manager-engine"
@@ -7,23 +10,53 @@ import { registerCampusShop } from "@/lib/banking/school-manager-engine"
 export const dynamic = "force-dynamic"
 
 /**
- * GET /api/schools/shops -> Returns active campus shops + quick-tap demo student cards for Campus POS terminal
+ * GET /api/schools/shops -> Returns active campus shops + quick-tap demo student cards for Campus POS terminal.
+ * Strictly scopes returned shops to effectiveShopId (for Shop Owner/Cashier) or effectiveSchoolId (for School Office)!
  */
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, [
+        "shop.pos.identify",
+        "shop.portal.view",
+        "school.office.view",
+        "school.console.view",
+    ])
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureSchoolManagerTables()
+        const isLockedToShop = !ctx.isEffectiveBankStaff && Boolean(ctx.effectiveShopId)
+        const isLockedToSchool = !ctx.isEffectiveBankStaff && !isLockedToShop && Boolean(ctx.effectiveSchoolId)
+
         const [shopsRes, schoolsRes, demoTagsRes, recentPosRes] = await Promise.all([
-            queryBankSuite(`
-                SELECT sh.*, sc.name AS school_name, sc.code AS school_code, sc.logo_accent AS school_accent,
-                       COALESCE(a.balance, 0)::bigint AS live_settlement_balance_kobo
-                FROM public.bs_school_shops sh
-                JOIN public.bs_schools sc ON sc.id = sh.school_id
-                LEFT JOIN public.accounts a ON a.id = sh.settlement_account_id
-                ORDER BY sh.school_id ASC, sh.id ASC
-            `),
+            isLockedToShop
+                ? queryBankSuite(
+                      `SELECT sh.*, sc.name AS school_name, sc.code AS school_code, sc.logo_accent AS school_accent,
+                              COALESCE(a.balance, 0)::bigint AS live_settlement_balance_kobo
+                       FROM public.bs_school_shops sh
+                       JOIN public.bs_schools sc ON sc.id = sh.school_id
+                       LEFT JOIN public.accounts a ON a.id = sh.settlement_account_id
+                       WHERE sh.id = $1`,
+                      [ctx.effectiveShopId]
+                  )
+                : isLockedToSchool
+                  ? queryBankSuite(
+                        `SELECT sh.*, sc.name AS school_name, sc.code AS school_code, sc.logo_accent AS school_accent,
+                                COALESCE(a.balance, 0)::bigint AS live_settlement_balance_kobo
+                         FROM public.bs_school_shops sh
+                         JOIN public.bs_schools sc ON sc.id = sh.school_id
+                         LEFT JOIN public.accounts a ON a.id = sh.settlement_account_id
+                         WHERE sh.school_id = $1
+                         ORDER BY sh.id ASC`,
+                        [ctx.effectiveSchoolId]
+                    )
+                  : queryBankSuite(`
+                        SELECT sh.*, sc.name AS school_name, sc.code AS school_code, sc.logo_accent AS school_accent,
+                               COALESCE(a.balance, 0)::bigint AS live_settlement_balance_kobo
+                        FROM public.bs_school_shops sh
+                        JOIN public.bs_schools sc ON sc.id = sh.school_id
+                        LEFT JOIN public.accounts a ON a.id = sh.settlement_account_id
+                        ORDER BY sh.school_id ASC, sh.id ASC
+                    `),
             queryBankSuite(`SELECT id, code, name, logo_accent FROM public.bs_schools WHERE status = 'active' ORDER BY id ASC`),
             queryBankSuite(`
                 SELECT c.id AS credential_id, c.credential_type, c.tag_uid, c.card_serial, c.signed_qr_token,
@@ -41,16 +74,28 @@ export async function GET(req: NextRequest) {
                 ORDER BY s.id ASC, c.id ASC
                 LIMIT 24
             `),
-            queryBankSuite(`
-                SELECT t.*, CONCAT(s.first_name, ' ', s.last_name) AS student_name, s.admission_number,
-                       sh.name AS shop_name, sh.category AS shop_category, sh.terminal_id
-                FROM public.bs_school_transactions t
-                LEFT JOIN public.bs_school_students s ON s.id = t.student_id
-                LEFT JOIN public.bs_school_shops sh ON sh.id = t.shop_id
-                WHERE t.tx_type = 'pos_purchase'
-                ORDER BY t.created_at DESC
-                LIMIT 20
-            `),
+            isLockedToShop
+                ? queryBankSuite(
+                      `SELECT t.*, CONCAT(s.first_name, ' ', s.last_name) AS student_name, s.admission_number,
+                              sh.name AS shop_name, sh.category AS shop_category, sh.terminal_id
+                       FROM public.bs_school_transactions t
+                       LEFT JOIN public.bs_school_students s ON s.id = t.student_id
+                       LEFT JOIN public.bs_school_shops sh ON sh.id = t.shop_id
+                       WHERE t.tx_type = 'pos_purchase' AND t.shop_id = $1
+                       ORDER BY t.created_at DESC
+                       LIMIT 20`,
+                      [ctx.effectiveShopId]
+                  )
+                : queryBankSuite(`
+                      SELECT t.*, CONCAT(s.first_name, ' ', s.last_name) AS student_name, s.admission_number,
+                             sh.name AS shop_name, sh.category AS shop_category, sh.terminal_id
+                      FROM public.bs_school_transactions t
+                      LEFT JOIN public.bs_school_students s ON s.id = t.student_id
+                      LEFT JOIN public.bs_school_shops sh ON sh.id = t.shop_id
+                      WHERE t.tx_type = 'pos_purchase'
+                      ORDER BY t.created_at DESC
+                      LIMIT 20
+                  `),
         ])
 
         return NextResponse.json({
@@ -59,6 +104,7 @@ export async function GET(req: NextRequest) {
             schools: schoolsRes.rows,
             quickTapCards: demoTagsRes.rows,
             recentPosTransactions: recentPosRes.rows,
+            lockedShopId: isLockedToShop ? ctx.effectiveShopId : null,
         })
     } catch (err: any) {
         console.error("[GET /api/schools/shops]", err)
@@ -67,22 +113,26 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "school.shops.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         const body = await req.json().catch(() => ({}))
+        const schoolId = Number(body.school_id || body.schoolId || ctx.effectiveSchoolId)
+        const scopeErr = assertSchoolEntityScope(ctx, schoolId)
+        if (scopeErr) return scopeErr
+
         const shop = await registerCampusShop({
-            schoolId: Number(body.school_id || body.schoolId),
+            schoolId,
             name: body.name,
             category: body.category || "feeding",
             locationLabel: body.location_label || body.locationLabel,
             operatorName: body.operator_name || body.operatorName,
             operatorPhone: body.operator_phone || body.operatorPhone,
             catalog: Array.isArray(body.catalog) ? body.catalog : undefined,
-            actorId: auth.userId,
-            actorEmail: auth.email,
-            ipAddress: auth.ipAddress,
+            actorId: ctx.realUserId,
+            actorEmail: ctx.realEmail,
+            ipAddress: ctx.ipAddress,
         })
         return NextResponse.json({ success: true, shop }, { status: 201 })
     } catch (err: any) {
@@ -92,14 +142,20 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "school.shops.manage")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureSchoolManagerTables()
         const body = await req.json().catch(() => ({}))
         const shopId = Number(body.shop_id || body.shopId)
         if (!shopId) return NextResponse.json({ error: "shop_id is required." }, { status: 400 })
+
+        const shopLookup = await queryBankSuite(`SELECT school_id FROM public.bs_school_shops WHERE id = $1 LIMIT 1`, [shopId])
+        if (shopLookup.rows[0]) {
+            const scopeErr = assertSchoolEntityScope(ctx, shopLookup.rows[0].school_id)
+            if (scopeErr) return scopeErr
+        }
 
         const fields: string[] = []
         const vals: any[] = []

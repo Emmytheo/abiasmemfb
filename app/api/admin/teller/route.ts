@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { hasCapability, requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import { executeTellerPosting, writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic"
 const MAKER_CHECKER_THRESHOLD_KOBO = 500000000 // ₦5,000,000 triggers dual approval queue unless forced
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.teller.view")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -47,13 +48,22 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
-
     try {
         await ensureBankSuiteOperationalTables()
         const body = await req.json().catch(() => ({}))
         const { action } = body
+
+        // Enforce granular action-specific capability (zero silent isAdmin bypass!)
+        const requiredCap =
+            action === "update_controls"
+                ? "bank.accounts.controls"
+                : action === "approve_funding" || action === "reject_funding"
+                  ? "bank.approvals.review"
+                  : "bank.teller.post"
+
+        const ctx = await requireCapability(req, requiredCap)
+        if (ctx instanceof NextResponse) return ctx
+        const auth = ctx.auth
 
         // 1. Teller Cash-In / Cash-Out Posting
         if (action === "deposit" || action === "withdrawal") {
@@ -61,6 +71,7 @@ export async function POST(req: NextRequest) {
             const amountNaira = Number(body.amount_naira)
             const narration = String(body.narration || "").trim() || `Teller ${action}`
             const queueForApproval = Boolean(body.queue_for_approval)
+            const canBypassThreshold = hasCapability(ctx, "bank.teller.bypass_threshold")
 
             if (!accountId || !Number.isFinite(amountNaira) || amountNaira <= 0) {
                 return NextResponse.json(
@@ -70,8 +81,8 @@ export async function POST(req: NextRequest) {
             }
             const amountKobo = Math.round(amountNaira * 100)
 
-            // Queue into Maker-Checker if exceeds threshold and not explicitly bypassing
-            if (queueForApproval || (amountKobo >= MAKER_CHECKER_THRESHOLD_KOBO && !body.bypass_maker_checker)) {
+            // Queue into Maker-Checker if exceeds threshold and caller lacks bypass_threshold privilege
+            if (queueForApproval || (amountKobo >= MAKER_CHECKER_THRESHOLD_KOBO && !(body.bypass_maker_checker && canBypassThreshold))) {
                 const queued = await queryBankSuite(
                     `
                     INSERT INTO public.banksuite_approval_queue (

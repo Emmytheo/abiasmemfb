@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAuthenticatedUser } from "@/lib/auth/server-guard"
+import { hasCapability, resolveEffectiveAccess } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAuthenticatedUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await resolveEffectiveAccess(req)
+    if (!ctx) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
 
     try {
         await ensureBankSuiteOperationalTables()
+        const targetOwnerId = ctx.effectiveOwnerUserId
+        const canSeeBusiness = hasCapability(ctx, "business.overview.view")
+        const canSeeAccounts = hasCapability(ctx, "retail.accounts.view") || canSeeBusiness
+        const canSeeCoop = hasCapability(ctx, "coop.cycles.view")
+        const canSeeAgency = hasCapability(ctx, "agency.pos.view")
 
         const [
             accountsRes,
@@ -22,54 +29,72 @@ export async function GET(req: NextRequest) {
             cyclesRes,
             payoutsRes,
         ] = await Promise.all([
-            queryBankSuite(
-                `SELECT id, account_number, account_type, balance, lien_amount, is_frozen, pnd_enabled, status, source, is_primary
-                 FROM public.accounts WHERE user_id = $1 ORDER BY is_primary DESC, id ASC`,
-                [auth.userId]
-            ),
-            queryBankSuite(
-                `SELECT mp.*, a.account_number AS settlement_account_number
-                 FROM public.merchant_profiles mp
-                 LEFT JOIN public.accounts a ON a.id = mp.settlement_account_id
-                 WHERE mp.user_id = $1 LIMIT 1`,
-                [auth.userId]
-            ),
-            queryBankSuite(
-                `SELECT * FROM public.banksuite_business_invoices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`,
-                [auth.userId]
-            ),
-            queryBankSuite(
-                `SELECT COUNT(*)::int AS batch_count, COALESCE(SUM(total_amount_kobo), 0)::bigint AS total_disbursed_kobo
-                 FROM public.banksuite_payroll_batches WHERE user_id = $1`,
-                [auth.userId]
-            ),
-            queryBankSuite(
-                `SELECT id, serial_number, pos_model, status FROM public.agency_terminals WHERE user_id = $1`,
-                [auth.userId]
-            ),
-            queryBankSuite(
-                `SELECT id, reference, type, amount, narration, status, created_at
-                 FROM public.transactions WHERE user_id = $1 AND type IN ('transfer', 'debit') ORDER BY created_at DESC LIMIT 6`,
-                [auth.userId]
-            ),
-            queryBankSuite(`SELECT id, name, description, status FROM public.cooperatives ORDER BY created_at DESC LIMIT 20`),
-            queryBankSuite(`
-                SELECT ec.id, ec.name, ec.contribution_amount, ec.frequency, ec.total_slots,
-                       ec.current_payout_index, ec.platform_fee_percent, ec.status,
-                       COALESCE(a.balance, 0)::bigint AS vault_balance_kobo
-                FROM public.esusu_cycles ec
-                LEFT JOIN public.accounts a ON a.id = ec.holding_vault_account_id
-                WHERE ec.status = 'active'
-                ORDER BY ec.created_at DESC LIMIT 10
-            `),
-            queryBankSuite(`
-                SELECT p.id, p.amount, p.status, p.created_at, ec.name AS cycle_name,
-                       COALESCE(c.first_name || ' ' || c.last_name, c.email, p.user_id) AS recipient
-                FROM public.esusu_payouts p
-                LEFT JOIN public.esusu_cycles ec ON ec.id = p.cycle_id
-                LEFT JOIN public.customers c ON c.id = p.customer_id
-                ORDER BY p.created_at DESC LIMIT 10
-            `),
+            canSeeAccounts
+                ? queryBankSuite(
+                      `SELECT id, account_number, account_type, balance, lien_amount, is_frozen, pnd_enabled, status, source, is_primary
+                       FROM public.accounts WHERE user_id = $1 ORDER BY is_primary DESC, id ASC`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeBusiness
+                ? queryBankSuite(
+                      `SELECT mp.*, a.account_number AS settlement_account_number
+                       FROM public.merchant_profiles mp
+                       LEFT JOIN public.accounts a ON a.id = mp.settlement_account_id
+                       WHERE mp.user_id = $1 LIMIT 1`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeBusiness && hasCapability(ctx, "business.invoices.view")
+                ? queryBankSuite(
+                      `SELECT * FROM public.banksuite_business_invoices WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeBusiness && hasCapability(ctx, "business.payroll.view")
+                ? queryBankSuite(
+                      `SELECT COUNT(*)::int AS batch_count, COALESCE(SUM(total_amount_kobo), 0)::bigint AS total_disbursed_kobo
+                       FROM public.banksuite_payroll_batches WHERE user_id = $1`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [{ batch_count: 0, total_disbursed_kobo: 0 }] as any[] }),
+            canSeeAgency
+                ? queryBankSuite(
+                      `SELECT id, serial_number, pos_model, status FROM public.agency_terminals WHERE user_id = $1`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeAccounts
+                ? queryBankSuite(
+                      `SELECT id, reference, type, amount, narration, status, created_at
+                       FROM public.transactions WHERE user_id = $1 AND type IN ('transfer', 'debit') ORDER BY created_at DESC LIMIT 6`,
+                      [targetOwnerId]
+                  )
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeCoop
+                ? queryBankSuite(`SELECT id, name, description, status FROM public.cooperatives ORDER BY created_at DESC LIMIT 20`)
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeCoop
+                ? queryBankSuite(`
+                      SELECT ec.id, ec.name, ec.contribution_amount, ec.frequency, ec.total_slots,
+                             ec.current_payout_index, ec.platform_fee_percent, ec.status,
+                             COALESCE(a.balance, 0)::bigint AS vault_balance_kobo
+                      FROM public.esusu_cycles ec
+                      LEFT JOIN public.accounts a ON a.id = ec.holding_vault_account_id
+                      WHERE ec.status = 'active'
+                      ORDER BY ec.created_at DESC LIMIT 10
+                  `)
+                : Promise.resolve({ rows: [] as any[] }),
+            canSeeCoop
+                ? queryBankSuite(`
+                      SELECT p.id, p.amount, p.status, p.created_at, ec.name AS cycle_name,
+                             COALESCE(c.first_name || ' ' || c.last_name, c.email, p.user_id) AS recipient
+                      FROM public.esusu_payouts p
+                      LEFT JOIN public.esusu_cycles ec ON ec.id = p.cycle_id
+                      LEFT JOIN public.customers c ON c.id = p.customer_id
+                      ORDER BY p.created_at DESC LIMIT 10
+                  `)
+                : Promise.resolve({ rows: [] as any[] }),
         ])
 
         const merchant = merchantRes.rows[0] || null

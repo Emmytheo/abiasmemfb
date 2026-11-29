@@ -1,16 +1,13 @@
 import { NextResponse } from 'next/server'
-import { createClient as createServerSupabase } from '@/lib/supabase/server'
+import { requireCapability } from '@/lib/auth/access-engine'
 import { getPayload } from 'payload'
 import configPromise from '@payload-config'
 
 export async function POST(req: Request) {
     try {
-        const supabase = await createServerSupabase()
-        const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-        if (authError || !user) {
-            return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-        }
+        const ctx = await requireCapability(req, 'coop.cycles.manage')
+        if (ctx instanceof NextResponse) return ctx
+        const user = { id: ctx.effectiveOwnerUserId }
 
         const body = await req.json().catch(() => ({}))
         const { name, description } = body

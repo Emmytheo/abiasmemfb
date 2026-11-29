@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireAdminUser } from "@/lib/auth/server-guard"
+import { requireCapability } from "@/lib/auth/access-engine"
 import { ensureBankSuiteOperationalTables, queryBankSuite } from "@/lib/banking/db-pool"
 import { executeTellerPosting, writeBankAuditLog } from "@/lib/banking/ledger-engine"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.approvals.view")
+    if (ctx instanceof NextResponse) return ctx
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -25,8 +25,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-    const auth = await requireAdminUser(req)
-    if (auth instanceof NextResponse) return auth
+    const ctx = await requireCapability(req, "bank.approvals.review")
+    if (ctx instanceof NextResponse) return ctx
+    const auth = ctx.auth
 
     try {
         await ensureBankSuiteOperationalTables()
@@ -45,6 +46,20 @@ export async function PATCH(req: NextRequest) {
         if (!item) return NextResponse.json({ error: "Approval request not found" }, { status: 404 })
         if (item.status !== "pending") {
             return NextResponse.json({ error: `Request is already ${item.status}` }, { status: 400 })
+        }
+
+        // Strict CBN Maker-Checker Separation of Duties: A maker cannot self-approve their own queued posting!
+        const isSameMaker =
+            (item.requested_by_id && String(item.requested_by_id) === ctx.realUserId) ||
+            (item.requested_by_email && String(item.requested_by_email).toLowerCase() === ctx.realEmail.toLowerCase())
+        if (decision === "approve" && isSameMaker && !ctx.isEffectiveSuperadmin) {
+            return NextResponse.json(
+                {
+                    error: "Maker-Checker Separation of Duties Violation: You cannot approve a posting that you initiated. Another Branch Operations Manager or Superadmin must review it.",
+                    code: "MAKER_CHECKER_SELF_APPROVAL_DENIED",
+                },
+                { status: 403 }
+            )
         }
 
         if (decision === "reject") {

@@ -1,219 +1,311 @@
-"use client";
+"use client"
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { User, Building2, Users, Globe, ShieldAlert, GraduationCap, Store, CreditCard } from "lucide-react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react"
+import {
+    User,
+    Building2,
+    Users,
+    Globe,
+    ShieldAlert,
+    GraduationCap,
+    Store,
+    CreditCard,
+    Briefcase,
+    ShieldCheck,
+    Landmark,
+} from "lucide-react"
+import type { CapabilityKey, PersonaRole, PersonaTier } from "@/lib/auth/access-matrix"
 
 export type ScopeType =
-  | "personal"
-  | "business"
-  | "coop"
-  | "school_office"
-  | "campus_vendor"
-  | "student"
-  | "global"
-  | "branch"
-  | "support";
-export type ScopeId = string;
+    | "personal"
+    | "business"
+    | "coop"
+    | "school_office"
+    | "campus_vendor"
+    | "student"
+    | "global"
+    | "branch"
+    | "support"
+
+export type ScopeId = string
+
+export interface ClientAccessProfile {
+    profileKey: string
+    source: string
+    personaRole: PersonaRole
+    tier: PersonaTier
+    scopeType: ScopeType
+    displayName: string
+    roleTitle: string
+    email: string | null
+    ownerUserId: string | null
+    merchantId: number | null
+    merchantName: string | null
+    schoolId: number | null
+    schoolName: string | null
+    schoolCode: string | null
+    shopId: number | null
+    shopName: string | null
+    studentId: number | null
+    studentName: string | null
+    scopeLabel: string
+    defaultHref: string
+    capabilities: CapabilityKey[]
+    isBankStaff: boolean
+    isSimulated: boolean
+    isDelegated: boolean
+    schoolPersonaKey?: string | null
+}
+
+export interface ClientAccessContext {
+    realUser: {
+        userId: string
+        email: string
+        fullName: string
+        isRealSuperadmin: boolean
+        isRealBankStaff: boolean
+        isStudentSessionOnly: boolean
+    }
+    activeProfile: ClientAccessProfile
+    activeRole: PersonaRole
+    capabilities: CapabilityKey[]
+    isSimulated: boolean
+    isDelegated: boolean
+    isEffectiveSuperadmin: boolean
+    isEffectiveBankStaff: boolean
+    effectiveScope: {
+        ownerUserId: string
+        schoolId: number | null
+        shopId: number | null
+        studentId: number | null
+        merchantId: number | null
+    }
+    profiles: ClientAccessProfile[]
+}
 
 export interface Scope {
-  id: ScopeId;
-  type: ScopeType;
-  name: string;
-  description: string;
-  icon: any;
-  role?: string;
-  defaultHref?: string;
+    id: ScopeId
+    type: ScopeType
+    name: string
+    description: string
+    icon: any
+    role?: PersonaRole
+    tier?: PersonaTier
+    defaultHref?: string
+    isSimulated?: boolean
+    isDelegated?: boolean
+    isBankStaff?: boolean
+    profileKey?: string
+    capabilityCount?: number
 }
 
-const DEFAULT_CLIENT_SCOPES: Scope[] = [
-  {
+function getIconForRole(role: PersonaRole, scopeType: ScopeType) {
+    if (role === "bank_superadmin") return Globe
+    if (role === "bank_branch_ops") return Building2
+    if (role === "bank_teller") return Landmark
+    if (role === "bank_relationship_officer") return Briefcase
+    if (role === "bank_auditor") return ShieldAlert
+    if (role === "coop_admin") return Users
+    if (role === "agency_agent") return Landmark
+    if (role.startsWith("business_")) return Building2
+    if (role === "parent") return GraduationCap
+    if (role.startsWith("school_")) return ShieldCheck
+    if (role.startsWith("shop_")) return Store
+    if (role === "student") return CreditCard
+    if (scopeType === "global") return Globe
+    if (scopeType === "business") return Building2
+    return User
+}
+
+const FALLBACK_CLIENT_SCOPE: Scope = {
     id: "personal",
     type: "personal",
-    name: "Personal & Family Banking",
-    description: "Accounts, cards & kids pocket hub",
+    name: "Personal Banking",
+    description: "Loading access profile...",
     icon: User,
+    role: "retail_customer",
     defaultHref: "/client-dashboard",
-  },
-  {
-    id: "school_office",
-    type: "school_office",
-    name: "School Management Offices",
-    description: "Principal, Bursar, Registrar & Welfare",
-    icon: GraduationCap,
-    defaultHref: "/school-office",
-  },
-  {
-    id: "campus_vendor",
-    type: "campus_vendor",
-    name: "Campus Shop Merchant",
-    description: "Shop POS, menu catalog & settlements",
-    icon: Store,
-    defaultHref: "/campus-vendor",
-  },
-  {
-    id: "student",
-    type: "student",
-    name: "Student Pocket Pass",
-    description: "Kid-safe QR/NFC pass & allowance",
-    icon: CreditCard,
-    defaultHref: "/student-portal",
-  },
-  {
-    id: "business",
-    type: "business",
-    name: "Business & Merchant Suite",
-    description: "Corporate accounts, APIs & payroll",
-    icon: Building2,
-    defaultHref: "/client-dashboard",
-  },
-  {
-    id: "coop",
-    type: "coop",
-    name: "Digital Esusu Admin",
-    description: "Rotational thrift & union cycles",
-    icon: Users,
-    defaultHref: "/esusu",
-  },
-];
-
-const DEFAULT_ADMIN_SCOPES: Scope[] = [
-  {
-    id: "global",
-    type: "global",
-    name: "Global HQ",
-    description: "Master Superadmin Console",
-    icon: Globe,
-    defaultHref: "/dashboard",
-  },
-  {
-    id: "branch",
-    type: "branch",
-    name: "Branch & School Ops Staff",
-    description: "Teller, OTC Collections & NFC Desk",
-    icon: Building2,
-    defaultHref: "/dashboard/schools",
-  },
-  {
-    id: "support",
-    type: "support",
-    name: "IT Support",
-    description: "System diagnostics & Helpdesk",
-    icon: ShieldAlert,
-    defaultHref: "/dashboard",
-  },
-];
-
-interface ScopeContextType {
-  activeScopeId: ScopeId;
-  activeScope: Scope;
-  setScopeId: (id: ScopeId) => void;
-  scopes: Scope[];
-  isLoadingScopes: boolean;
-  refreshScopes: () => Promise<void>;
 }
 
-const ScopeContext = createContext<ScopeContextType | undefined>(undefined);
+const FALLBACK_ADMIN_SCOPE: Scope = {
+    id: "bank_superadmin:self",
+    type: "global",
+    name: "Bank HQ Console",
+    description: "Loading role context...",
+    icon: Globe,
+    role: "bank_superadmin",
+    defaultHref: "/dashboard",
+}
+
+interface ScopeContextType {
+    activeScopeId: ScopeId
+    activeScope: Scope
+    setScopeId: (id: ScopeId) => void
+    scopes: Scope[]
+    isLoadingScopes: boolean
+    refreshScopes: () => Promise<void>
+    accessContext: ClientAccessContext | null
+    hasCapability: (cap: CapabilityKey) => boolean
+    hasAnyCapability: (caps: CapabilityKey[]) => boolean
+    switchProfile: (profileKey: string) => Promise<{ ok: boolean; defaultHref?: string; error?: string }>
+    resetToPrimaryRole: () => Promise<string | undefined>
+}
+
+const ScopeContext = createContext<ScopeContextType | undefined>(undefined)
 
 export function ScopeProvider({
-  children,
-  role = "client",
+    children,
+    role = "client",
 }: {
-  children: React.ReactNode;
-  role?: "client" | "admin";
+    children: React.ReactNode
+    role?: "client" | "admin"
 }) {
-  const initialList = role === "admin" ? DEFAULT_ADMIN_SCOPES : DEFAULT_CLIENT_SCOPES;
-  const storageKey = role === "admin" ? "abia_mfb_admin_scope" : "abia_mfb_client_scope";
+    const fallbackScope = role === "admin" ? FALLBACK_ADMIN_SCOPE : FALLBACK_CLIENT_SCOPE
 
-  const [scopes, setScopes] = useState<Scope[]>(initialList);
-  const [activeScopeId, setActiveScopeId] = useState<ScopeId>(initialList[0].id);
-  const [isLoadingScopes, setIsLoadingScopes] = useState(false);
+    const [accessContext, setAccessContext] = useState<ClientAccessContext | null>(null)
+    const [scopes, setScopes] = useState<Scope[]>([fallbackScope])
+    const [activeScopeId, setActiveScopeId] = useState<ScopeId>(fallbackScope.id)
+    const [isLoadingScopes, setIsLoadingScopes] = useState(true)
 
-  const loadScopes = useCallback(async () => {
-    const baseScopes = role === "admin" ? [...DEFAULT_ADMIN_SCOPES] : [...DEFAULT_CLIENT_SCOPES];
-
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem(storageKey);
-      if (saved && baseScopes.some((s) => s.id === saved)) {
-        setActiveScopeId(saved);
-      }
-    }
-
-    if (role === "client") {
-      try {
-        const { createClient } = await import("@/lib/supabase/client");
-        const supabase = createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const fullName = user.user_metadata?.full_name || user.user_metadata?.name;
-          if (fullName) {
-            baseScopes[0] = {
-              ...baseScopes[0],
-              description: `${fullName} • Personal Ledger`,
-            };
-          }
-          // Enrich business scope name from authenticated /api/client/merchant endpoint
-          try {
-            const res = await fetch(`/api/client/merchant`, { cache: "no-store" });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.profile?.business_name) {
-                baseScopes[1] = {
-                  ...baseScopes[1],
-                  name: data.profile.business_name,
-                  description: "Business & Merchant Suite",
-                };
-              }
+    const loadAccessContext = useCallback(async () => {
+        setIsLoadingScopes(true)
+        try {
+            const res = await fetch("/api/access/context", { cache: "no-store" })
+            if (!res.ok) {
+                setAccessContext(null)
+                setScopes([fallbackScope])
+                setActiveScopeId(fallbackScope.id)
+                return
             }
-          } catch {
-            // keep default business scope label
-          }
+            const data = (await res.json()) as ClientAccessContext & { success?: boolean }
+            if (!data.activeProfile || !Array.isArray(data.profiles)) return
+
+            setAccessContext(data)
+
+            const mapped: Scope[] = data.profiles.map((p) => ({
+                id: p.profileKey,
+                profileKey: p.profileKey,
+                type: p.scopeType,
+                name: p.isSimulated ? `${p.roleTitle}` : p.roleTitle,
+                description: p.scopeLabel || p.displayName,
+                icon: getIconForRole(p.personaRole, p.scopeType),
+                role: p.personaRole,
+                tier: p.tier,
+                defaultHref: p.defaultHref,
+                isSimulated: p.isSimulated,
+                isDelegated: p.isDelegated,
+                isBankStaff: p.isBankStaff,
+                capabilityCount: p.capabilities.length,
+            }))
+
+            setScopes(mapped.length > 0 ? mapped : [fallbackScope])
+            setActiveScopeId(data.activeProfile.profileKey)
+        } catch {
+            // Keep safe fallback if network hiccups
+        } finally {
+            setIsLoadingScopes(false)
         }
-      } catch {
-        // keep default scopes
-      }
-    }
+    }, [fallbackScope])
 
-    setScopes(baseScopes);
-  }, [role, storageKey]);
+    useEffect(() => {
+        loadAccessContext()
+    }, [loadAccessContext])
 
-  useEffect(() => {
-    loadScopes();
-  }, [loadScopes]);
+    const capabilitySet = useMemo(() => {
+        if (!accessContext) return null
+        return new Set<CapabilityKey>(accessContext.capabilities)
+    }, [accessContext])
 
-  const setScopeId = (id: ScopeId) => {
-    const found = scopes.find((s) => s.id === id);
-    if (!found) return;
-    setActiveScopeId(id);
-    if (typeof window !== "undefined") {
-      localStorage.setItem(storageKey, id);
-    }
-  };
+    const hasCapability = useCallback(
+        (cap: CapabilityKey): boolean => {
+            if (!capabilitySet) return false
+            return capabilitySet.has(cap)
+        },
+        [capabilitySet]
+    )
 
-  const activeScope =
-    scopes.find((s) => s.id === activeScopeId) ||
-    scopes[0] ||
-    initialList[0];
+    const hasAnyCapability = useCallback(
+        (caps: CapabilityKey[]): boolean => {
+            if (!capabilitySet) return false
+            return caps.some((c) => capabilitySet.has(c))
+        },
+        [capabilitySet]
+    )
 
-  return (
-    <ScopeContext.Provider
-      value={{
-        activeScopeId,
-        activeScope,
-        setScopeId,
-        scopes,
-        isLoadingScopes,
-        refreshScopes: loadScopes,
-      }}
-    >
-      {children}
-    </ScopeContext.Provider>
-  );
+    const switchProfile = useCallback(
+        async (profileKey: string) => {
+            try {
+                const res = await fetch("/api/access/context", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ profile_key: profileKey }),
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok) {
+                    return { ok: false, error: data.error || "Switch denied" }
+                }
+                await loadAccessContext()
+                return { ok: true, defaultHref: data.defaultHref || data.activeProfile?.defaultHref }
+            } catch (err: any) {
+                return { ok: false, error: err?.message || "Failed to switch profile" }
+            }
+        },
+        [loadAccessContext]
+    )
+
+    const resetToPrimaryRole = useCallback(async () => {
+        try {
+            const res = await fetch("/api/access/context", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "reset" }),
+            })
+            const data = await res.json().catch(() => ({}))
+            await loadAccessContext()
+            return data.activeProfile?.defaultHref || "/dashboard"
+        } catch {
+            return "/dashboard"
+        }
+    }, [loadAccessContext])
+
+    const setScopeId = useCallback(
+        (id: ScopeId) => {
+            setActiveScopeId(id)
+            void switchProfile(id)
+        },
+        [switchProfile]
+    )
+
+    const activeScope =
+        scopes.find((s) => s.id === activeScopeId) ||
+        scopes[0] ||
+        fallbackScope
+
+    return (
+        <ScopeContext.Provider
+            value={{
+                activeScopeId,
+                activeScope,
+                setScopeId,
+                scopes,
+                isLoadingScopes,
+                refreshScopes: loadAccessContext,
+                accessContext,
+                hasCapability,
+                hasAnyCapability,
+                switchProfile,
+                resetToPrimaryRole,
+            }}
+        >
+            {children}
+        </ScopeContext.Provider>
+    )
 }
 
 export function useScope() {
-  const context = useContext(ScopeContext);
-  if (!context) {
-    throw new Error("useScope must be used within a ScopeProvider");
-  }
-  return context;
+    const context = useContext(ScopeContext)
+    if (!context) {
+        throw new Error("useScope must be used within a ScopeProvider")
+    }
+    return context
 }

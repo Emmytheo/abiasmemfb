@@ -215,73 +215,69 @@ export function ClientSidebar({
 }: ClientSidebarProps) {
     const roleLevel = ROLE_LEVEL[userRole] ?? 0;
     const isPendingOnboarding = onboardingStatus === 'skipped' || onboardingStatus === 'pending';
-    const { activeScopeId, activeScope } = useScope();
+    const { activeScopeId, activeScope, accessContext, hasCapability, hasAnyCapability } = useScope();
     const { activeProfile } = useBankProfile();
     const mods = activeProfile.enabledModules;
 
-    // Dynamically compile groups based on active scope and active bank profile modules
+    const allowCap = React.useCallback(
+        (cap: import("@/lib/auth/access-matrix").CapabilityKey | import("@/lib/auth/access-matrix").CapabilityKey[]) => {
+            if (!accessContext) return true;
+            return Array.isArray(cap) ? hasAnyCapability(cap) : hasCapability(cap);
+        },
+        [accessContext, hasCapability, hasAnyCapability]
+    );
+
+    // Dynamically compile groups strictly bounded by active persona's REAL capabilities & bank profile modules
     const scopeNavGroups = React.useMemo(() => {
         if (activeScope.type === "business") {
+            const merchantSuiteItems = [
+                ...(mods.merchantApiAndPayroll && allowCap("business.invoices.view")
+                    ? [{ title: "Invoices & Billing", url: "/client-dashboard/invoices", icon: Receipt }]
+                    : []),
+                ...(mods.merchantApiAndPayroll && allowCap(["business.api_keys.manage", "business.webhooks.manage"])
+                    ? [{ title: "Developer API Gateway", url: "/merchant", icon: Code }]
+                    : []),
+                ...(mods.smartCards && allowCap("retail.cards.manage")
+                    ? [{ title: "Corporate Expense Cards", url: "/my-cards", icon: CreditCard }]
+                    : []),
+            ];
+
+            const businessPortfolioItems = [
+                ...(allowCap(["business.overview.view", "retail.accounts.view"])
+                    ? [{ title: "Corporate Accounts", url: "/my-products", icon: Landmark }]
+                    : []),
+                ...(allowCap("retail.loans.manage")
+                    ? [{ title: "SME Credit & Loans", url: "/my-loans", icon: CreditCard }]
+                    : []),
+                ...(allowCap(["business.overview.view", "retail.accounts.view"])
+                    ? [{ title: "Business Transactions", url: "/client-dashboard/transactions", icon: Activity }]
+                    : []),
+                ...(allowCap(["business.transfers.execute", "retail.transfers.execute"])
+                    ? [{ title: "Corporate Transfers", url: "/client-dashboard/transfers", icon: RefreshCw }]
+                    : []),
+            ];
+
+            const orgOpsItems = [
+                ...(mods.merchantApiAndPayroll && allowCap("business.team.view")
+                    ? [{ title: "Team Directory", url: "/merchant/team", icon: Users }]
+                    : []),
+                ...(mods.merchantApiAndPayroll && allowCap("business.payroll.view")
+                    ? [{ title: "HR & Bulk Payroll", url: "/merchant/payroll", icon: Briefcase }]
+                    : []),
+            ];
+
             return [
                 {
                     title: "General",
                     minRole: "user",
                     items: [
-                        {
-                            title: "Business Overview",
-                            url: "/client-dashboard",
-                            icon: LayoutDashboard,
-                        },
+                        { title: "Business Overview", url: "/client-dashboard", icon: LayoutDashboard },
                     ],
                 },
-                ...(mods.merchantApiAndPayroll || mods.smartCards ? [{
-                    title: "Merchant Suite",
-                    minRole: "user",
-                    items: [
-                        ...(mods.merchantApiAndPayroll ? [
-                            { title: "Invoices & Billing", url: "/client-dashboard/invoices", icon: Receipt },
-                            { title: "Developer API Gateway", url: "/merchant", icon: Code },
-                        ] : []),
-                        ...(mods.smartCards ? [
-                            { title: "Corporate Expense Cards", url: "/my-cards", icon: CreditCard },
-                        ] : []),
-                    ],
-                }] : []),
-                {
-                    title: "Business Portfolio",
-                    minRole: "user",
-                    items: [
-                        {
-                            title: "Corporate Accounts",
-                            url: "/my-products",
-                            icon: Landmark,
-                        },
-                        {
-                            title: "SME Credit & Loans",
-                            url: "/my-loans",
-                            icon: CreditCard,
-                        },
-                        {
-                            title: "Business Transactions",
-                            url: "/client-dashboard/transactions",
-                            icon: Activity,
-                        },
-                        {
-                            title: "Transfers",
-                            url: "/client-dashboard/transfers",
-                            icon: RefreshCw,
-                        },
-                    ],
-                },
-                ...(mods.merchantApiAndPayroll ? [{
-                    title: "Organization Operations",
-                    minRole: "user",
-                    items: [
-                        { title: "Team Directory", url: "/merchant/team", icon: Users },
-                        { title: "HR & Bulk Payroll", url: "/merchant/payroll", icon: Briefcase },
-                    ],
-                }] : []),
-                ...(mods.agencyPos ? [{
+                ...(merchantSuiteItems.length > 0 ? [{ title: "Merchant Suite", minRole: "user", items: merchantSuiteItems }] : []),
+                ...(businessPortfolioItems.length > 0 ? [{ title: "Business Portfolio", minRole: "user", items: businessPortfolioItems }] : []),
+                ...(orgOpsItems.length > 0 ? [{ title: "Organization Operations", minRole: "user", items: orgOpsItems }] : []),
+                ...(mods.agencyPos && allowCap("agency.pos.view") ? [{
                     title: "Agency Network",
                     minRole: "user",
                     items: [
@@ -289,28 +285,12 @@ export function ClientSidebar({
                         { title: "Hardware Management", url: "/agent/terminals", icon: Smartphone },
                     ],
                 }] : []),
-                ...(mods.schoolCollections ? [{
-                    title: "Campus & Schools",
-                    minRole: "user",
-                    items: [
-                        { title: "Campus Shop POS", url: "/school-pos", icon: Store },
-                        { title: "Family & School Hub", url: "/school-manager", icon: GraduationCap },
-                    ],
-                }] : []),
                 {
                     title: "Support & Settings",
                     minRole: "user",
                     items: [
-                        {
-                            title: "Business Profile",
-                            url: "/client-dashboard/profile",
-                            icon: User,
-                        },
-                        {
-                            title: "Business Preferences",
-                            url: "/settings",
-                            icon: Settings,
-                        },
+                        { title: "Business Profile", url: "/client-dashboard/profile", icon: User },
+                        { title: "Business Preferences", url: "/settings", icon: Settings },
                     ],
                 },
             ];
@@ -322,11 +302,7 @@ export function ClientSidebar({
                     title: "General",
                     minRole: "user",
                     items: [
-                        {
-                            title: "Cooperative Overview",
-                            url: "/client-dashboard",
-                            icon: LayoutDashboard,
-                        },
+                        { title: "Cooperative Overview", url: "/client-dashboard", icon: LayoutDashboard },
                     ],
                 },
                 ...(mods.cooperativeEsusu ? [{
@@ -334,56 +310,57 @@ export function ClientSidebar({
                     minRole: "user",
                     items: [
                         { title: "Rotational Cycles", url: "/esusu", icon: Users },
-                        { title: "Group Administration", url: "/esusu/manage", icon: ShieldCheck },
-                        { title: "Union Standing Orders", url: "/client-dashboard/standing-orders", icon: ListOrdered },
+                        ...(allowCap("coop.cycles.manage") ? [{ title: "Group Administration", url: "/esusu/manage", icon: ShieldCheck }] : []),
+                        ...(allowCap("retail.transfers.execute") ? [{ title: "Union Standing Orders", url: "/client-dashboard/standing-orders", icon: ListOrdered }] : []),
                     ],
                 }] : []),
                 {
                     title: "Support & Settings",
                     minRole: "user",
                     items: [
-                        {
-                            title: "Cooperative Profile",
-                            url: "/client-dashboard/profile",
-                            icon: User,
-                        },
-                        {
-                            title: "Union Preferences",
-                            url: "/settings",
-                            icon: Settings,
-                        },
+                        { title: "Cooperative Profile", url: "/client-dashboard/profile", icon: User },
+                        { title: "Union Preferences", url: "/settings", icon: Settings },
                     ],
                 },
             ];
         }
 
         if (activeScope.type === "school_office") {
+            const officeItems = [
+                ...(allowCap(["school.shops.manage", "school.staff.manage"])
+                    ? [{ title: "Principal / Executive", url: "/school-office?desk=executive", icon: Building2 }]
+                    : []),
+                ...(allowCap(["school.fees.manage", "school.bursary.payout"])
+                    ? [{ title: "Bursary & Accounts", url: "/school-office?desk=bursar", icon: Briefcase }]
+                    : []),
+                ...(allowCap(["school.students.enroll", "school.nfc.manage"])
+                    ? [{ title: "Registrar & NFC IDs", url: "/school-office?desk=registrar", icon: ShieldCheck }]
+                    : []),
+                ...(allowCap("school.welfare.notes")
+                    ? [{ title: "Welfare & Feeding Desk", url: "/school-office?desk=welfare", icon: Activity }]
+                    : []),
+            ];
+
             return [
                 {
                     title: "School Management Offices",
                     minRole: "user",
-                    items: [
-                        { title: "Principal / Executive", url: "/school-office?desk=executive", icon: Building2 },
-                        { title: "Bursary & Accounts", url: "/school-office?desk=bursar", icon: Briefcase },
-                        { title: "Registrar & NFC IDs", url: "/school-office?desk=registrar", icon: ShieldCheck },
-                        { title: "Welfare & Feeding Desk", url: "/school-office?desk=welfare", icon: Activity },
-                    ],
+                    items: officeItems.length > 0
+                        ? officeItems
+                        : [{ title: "School Office Overview", url: "/school-office", icon: Building2 }],
                 },
-                {
-                    title: "Campus Cashless Operations",
+                ...(allowCap("shop.portal.view") ? [{
+                    title: "Campus Oversight",
                     minRole: "user",
                     items: [
-                        { title: "Campus Shop Merchant Hub", url: "/campus-vendor", icon: Store },
-                        { title: "Campus Shop POS", url: "/school-pos", icon: Smartphone },
-                        { title: "Parent Family Portal", url: "/school-manager", icon: GraduationCap },
+                        { title: "Campus Shop Oversight", url: "/campus-vendor", icon: Store },
                     ],
-                },
+                }] : []),
                 {
                     title: "Support & Settings",
                     minRole: "user",
                     items: [
                         { title: "My Profile", url: "/client-dashboard/profile", icon: User },
-                        { title: "Preferences", url: "/settings", icon: Settings },
                     ],
                 },
             ];
@@ -395,9 +372,8 @@ export function ClientSidebar({
                     title: "Campus Shop Operations",
                     minRole: "user",
                     items: [
-                        { title: "Vendor Merchant Hub", url: "/campus-vendor", icon: Store },
-                        { title: "Live Shop POS Terminal", url: "/school-pos", icon: Smartphone },
-                        { title: "School Management Offices", url: "/school-office", icon: Building2 },
+                        ...(allowCap("shop.pos.charge") ? [{ title: "Live Shop POS Terminal", url: "/school-pos", icon: Smartphone }] : []),
+                        ...(allowCap("shop.portal.view") ? [{ title: "Vendor Merchant Hub", url: "/campus-vendor", icon: Store }] : []),
                     ],
                 },
                 {
@@ -405,7 +381,6 @@ export function ClientSidebar({
                     minRole: "user",
                     items: [
                         { title: "My Profile", url: "/client-dashboard/profile", icon: User },
-                        { title: "Preferences", url: "/settings", icon: Settings },
                     ],
                 },
             ];
@@ -418,86 +393,64 @@ export function ClientSidebar({
                     minRole: "user",
                     items: [
                         { title: "My Pocket Pass & QR", url: "/student-portal", icon: GraduationCap },
-                        { title: "Campus Shop POS", url: "/school-pos", icon: Store },
-                        { title: "Parent Family Hub", url: "/school-manager", icon: Users },
-                    ],
-                },
-                {
-                    title: "Support & Settings",
-                    minRole: "user",
-                    items: [
-                        { title: "My Profile", url: "/client-dashboard/profile", icon: User },
                     ],
                 },
             ];
         }
 
+        // Personal & Family Scope — ONLY show hubs the active role ACTUALLY has capability for!
         const digitalHubItems = [
-            ...(mods.schoolCollections ? [
+            ...(mods.schoolCollections && allowCap("parent.portal.view") ? [
                 { title: "Family & School Hub", url: "/school-manager", icon: GraduationCap },
+            ] : []),
+            ...(mods.schoolCollections && allowCap("student.pass.view") ? [
+                { title: "Child Pocket Pass", url: "/student-portal", icon: CreditCard },
+            ] : []),
+            ...(mods.schoolCollections && allowCap("school.office.view") ? [
                 { title: "School Offices", url: "/school-office", icon: Building2 },
+            ] : []),
+            ...(mods.schoolCollections && allowCap("shop.portal.view") ? [
                 { title: "Campus Shop Hub", url: "/campus-vendor", icon: Store },
-                { title: "Student Pocket Pass", url: "/student-portal", icon: CreditCard },
+            ] : []),
+            ...(mods.schoolCollections && allowCap("shop.pos.charge") ? [
                 { title: "Campus Shop POS", url: "/school-pos", icon: Smartphone },
             ] : []),
-            ...(mods.smartCards ? [{ title: "Smart Cards", url: "/my-cards", icon: CreditCard }] : []),
-            ...(mods.cooperativeEsusu ? [{ title: "Target Vaults", url: "/esusu", icon: Users }] : []),
-            ...(mods.agencyPos ? [{ title: "Agent & Cash-In", url: "/agent/dashboard", icon: Landmark }] : []),
-            ...(mods.merchantApiAndPayroll ? [{ title: "Merchant Portal", url: "/merchant", icon: Briefcase }] : []),
+            ...(mods.smartCards && allowCap("retail.cards.manage") ? [{ title: "Smart Cards", url: "/my-cards", icon: CreditCard }] : []),
+            ...(mods.cooperativeEsusu && allowCap("coop.cycles.view") ? [{ title: "Target Vaults", url: "/esusu", icon: Users }] : []),
+            ...(mods.agencyPos && allowCap("agency.pos.view") ? [{ title: "Agent & Cash-In", url: "/agent/dashboard", icon: Landmark }] : []),
+            ...(mods.merchantApiAndPayroll && allowCap("business.overview.view") ? [{ title: "Merchant Portal", url: "/merchant", icon: Briefcase }] : []),
         ];
 
-        // Default: personal scope
         return [
             {
                 title: "General",
                 minRole: "user",
                 items: [
-                    {
-                        title: "Overview",
-                        url: "/client-dashboard",
-                        icon: LayoutDashboard,
-                    },
+                    { title: "Overview", url: "/client-dashboard", icon: LayoutDashboard },
+                    ...(accessContext?.realUser.isRealBankStaff
+                        ? [{ title: "Bank HQ Console", url: "/dashboard", icon: ShieldCheck }]
+                        : []),
                 ],
             },
-            {
+            ...(allowCap("retail.accounts.view") ? [{
                 title: "My Portfolio",
                 minRole: "user",
                 items: [
-                    {
-                        title: "My Assets & Accounts",
-                        url: "/my-products",
-                        icon: Landmark,
-                    },
-                    ...(mods.retailAndSalary ? [{ title: "My Loans", url: "/my-loans", icon: CreditCard }] : []),
-                    {
-                        title: "Transaction History",
-                        url: "/client-dashboard/transactions",
-                        icon: Activity,
-                    },
-                    {
-                        title: "Transfers",
-                        url: "/client-dashboard/transfers",
-                        icon: RefreshCw,
-                    },
-                    {
-                        title: "Saved Beneficiaries",
-                        url: "/client-dashboard/beneficiaries",
-                        icon: Users,
-                    },
-                    ...(mods.retailAndSalary ? [{ title: "Standing Orders", url: "/client-dashboard/standing-orders", icon: ListOrdered }] : []),
-                    {
-                        title: "My Applications",
-                        url: "/applications",
-                        icon: FileText,
-                    },
+                    { title: "My Assets & Accounts", url: "/my-products", icon: Landmark },
+                    ...(mods.retailAndSalary && allowCap("retail.loans.manage") ? [{ title: "My Loans", url: "/my-loans", icon: CreditCard }] : []),
+                    { title: "Transaction History", url: "/client-dashboard/transactions", icon: Activity },
+                    ...(allowCap("retail.transfers.execute") ? [{ title: "Transfers", url: "/client-dashboard/transfers", icon: RefreshCw }] : []),
+                    ...(allowCap("retail.transfers.execute") ? [{ title: "Saved Beneficiaries", url: "/client-dashboard/beneficiaries", icon: Users }] : []),
+                    ...(mods.retailAndSalary && allowCap("retail.transfers.execute") ? [{ title: "Standing Orders", url: "/client-dashboard/standing-orders", icon: ListOrdered }] : []),
+                    { title: "My Applications", url: "/applications", icon: FileText },
                 ],
-            },
+            }] : []),
             ...(digitalHubItems.length > 0 ? [{
                 title: "Digital Hub",
                 minRole: "user",
                 items: digitalHubItems,
             }] : []),
-            ...(mods.retailAndSalary ? [{
+            ...(mods.retailAndSalary && allowCap("retail.accounts.view") ? [{
                 title: "Explore Products",
                 minRole: "user",
                 items: [
@@ -509,29 +462,21 @@ export function ClientSidebar({
                 title: "Support & Settings",
                 minRole: "user",
                 items: [
-                    {
-                        title: "My Profile",
-                        url: "/client-dashboard/profile",
-                        icon: User,
-                    },
-                    {
-                        title: "Preferences",
-                        url: "/settings",
-                        icon: Settings,
-                    },
+                    { title: "My Profile", url: "/client-dashboard/profile", icon: User },
+                    { title: "Preferences", url: "/settings", icon: Settings },
                 ],
             },
         ];
-    }, [activeScopeId, activeScope.type, mods]);
+    }, [activeScopeId, activeScope.type, mods, allowCap, accessContext?.realUser.isRealBankStaff]);
 
-    // Dynamically insert the Services Hub group (active categories + instant Bill Payments access)
+    // Dynamically insert the Services Hub group ONLY when active role can pay bills!
     const activeServiceCategories = React.useMemo(
         () => serviceCategories.filter((c) => c.status !== "inactive"),
         [serviceCategories]
     );
 
     const dynamicNavGroups = [...scopeNavGroups];
-    if (activeScope.type === 'personal' || activeScope.type === 'business') {
+    if ((activeScope.type === 'personal' || activeScope.type === 'business') && allowCap("retail.bills.pay")) {
         const hubItems =
             activeServiceCategories.length > 0
                 ? [

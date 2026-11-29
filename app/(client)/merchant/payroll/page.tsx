@@ -20,6 +20,7 @@ import { useBankProfile } from "@/context/bank-profile-context"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { BankPageHeader } from "@/components/banking/page-header"
+import { CapabilityGate } from "@/components/access/CapabilityGate"
 
 interface PayrollRow {
     id: string
@@ -31,7 +32,9 @@ interface PayrollRow {
 }
 
 export default function MerchantPayrollPage() {
-    const { activeScope } = useScope()
+    const { activeScope, accessContext, hasCapability } = useScope()
+    const canViewPayroll = !accessContext || hasCapability("business.payroll.view")
+    const canExecutePayroll = !accessContext || hasCapability("business.payroll.execute")
     const { activeProfile } = useBankProfile()
     const fileRef = useRef<HTMLInputElement>(null)
 
@@ -170,6 +173,14 @@ export default function MerchantPayrollPage() {
         } finally {
             setIsProcessing(false)
         }
+    }
+
+    if (!canViewPayroll) {
+        return (
+            <CapabilityGate require="business.payroll.view" title="Bulk HR Payroll Restricted">
+                <div />
+            </CapabilityGate>
+        )
     }
 
     if (activeScope.type !== "business") {
