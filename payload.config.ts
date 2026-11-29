@@ -133,6 +133,9 @@ export default buildConfig({
     db: postgresAdapter({
         pool: {
             connectionString: process.env.DATABASE_URI || '',
+            max: 5,
+            idleTimeoutMillis: 20000,
+            connectionTimeoutMillis: 15000,
         },
         // Disable auto-push: tables are managed via Supabase migrations.
         push: false,

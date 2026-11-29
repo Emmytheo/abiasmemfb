@@ -17,9 +17,10 @@ export function getBankSuitePool(): Pool {
             connString.includes("localhost") || connString.includes("127.0.0.1")
         g.__banksuiteOpsPool = new Pool({
             connectionString: connString,
-            max: 10,
-            connectionTimeoutMillis: 8000,
-            idleTimeoutMillis: 30000,
+            max: 6,
+            connectionTimeoutMillis: 15000,
+            idleTimeoutMillis: 20000,
+            keepAlive: true,
             ssl: isLocal ? undefined : { rejectUnauthorized: false },
         })
 

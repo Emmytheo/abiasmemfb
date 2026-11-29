@@ -1,5 +1,6 @@
-import { Pool } from "pg"
+import type { Pool } from "pg"
 import { unstable_cache } from "next/cache"
+import { getBankSuitePool } from "@/lib/banking/db-pool"
 import {
     DEFAULT_BANK_PROFILE_ID,
     type BankProfile,
@@ -15,7 +16,6 @@ export interface PersistedBankProfileState {
 }
 
 const g = globalThis as typeof globalThis & {
-    __banksuitePgPool?: Pool
     __banksuiteTableReady?: boolean
     __banksuiteMemState?: { state: PersistedBankProfileState; expiresAt: number }
 }
@@ -23,19 +23,11 @@ const g = globalThis as typeof globalThis & {
 function getPool(): Pool | null {
     const connString = process.env.DATABASE_URI || process.env.POSTGRES_URL
     if (!connString) return null
-
-    if (!g.__banksuitePgPool) {
-        const isLocal =
-            connString.includes("localhost") || connString.includes("127.0.0.1")
-        g.__banksuitePgPool = new Pool({
-            connectionString: connString,
-            max: 5,
-            connectionTimeoutMillis: 8000,
-            idleTimeoutMillis: 30000,
-            ssl: isLocal ? undefined : { rejectUnauthorized: false },
-        })
+    try {
+        return getBankSuitePool()
+    } catch {
+        return null
     }
-    return g.__banksuitePgPool
 }
 
 async function ensureWhiteLabelTable(pool: Pool): Promise<void> {

@@ -25,31 +25,40 @@ export default async function ClientLayout({ children }: { children: React.React
 
     const headersList = await headers();
     const pathname = headersList.get("x-pathname") || "";
-    const isOnboardingPage = pathname === "/onboarding";
+    const isOnboardingPage = pathname === "/onboarding" || pathname.startsWith("/onboarding/");
+    const isSchoolEcosystemRoute =
+        pathname.startsWith("/school-office") ||
+        pathname.startsWith("/school-manager") ||
+        pathname.startsWith("/campus-vendor") ||
+        pathname.startsWith("/student-portal") ||
+        pathname.startsWith("/school-pos");
 
-    // Fetch customer data to check onboarding status
-    const customer = await api.getCustomerBySupabaseId(user.id);
-    
+    let role: AppRole = (user.user_metadata?.role as AppRole) || "user";
+    const isAdminUser = role === "admin" || (user.user_metadata?.role as string) === "superadmin";
+
+    // Fetch customer data only when needed for retail onboarding guard
+    const customer = isAdminUser
+        ? null
+        : await api.getCustomerBySupabaseId(user.id).catch(() => null);
+
     const hasCoreBanking = !!customer?.qore_customer_id;
-    const onboardingStatus = customer?.onboarding_status || "pending";
+    const onboardingStatus = isAdminUser ? "completed" : (customer?.onboarding_status || "pending");
     const isSkipped = onboardingStatus === "skipped";
-    const isCompleted = onboardingStatus === "completed" || hasCoreBanking;
+    const isCompleted = isAdminUser || onboardingStatus === "completed" || hasCoreBanking;
     const hasVerifiedIdentity = !!customer?.bvn;
 
-    // Guard: If not onboarded AND not skipped AND not identity verified, redirect
-    if (!isCompleted && !isSkipped && !hasVerifiedIdentity && !isOnboardingPage) {
+    // Guard: Only redirect non-admin retail users on core retail routes (never hijack admins or school office/vendor/student portals)
+    if (!isAdminUser && !isSchoolEcosystemRoute && !isCompleted && !isSkipped && !hasVerifiedIdentity && !isOnboardingPage) {
         redirect("/onboarding");
     }
 
-    // Guard: If completed but wandering into onboarding, redirect to dashboard
-    if (isCompleted && isOnboardingPage) {
+    // Guard: If completed retail user wanders into onboarding, redirect to dashboard
+    if (!isAdminUser && isCompleted && isOnboardingPage) {
         redirect("/client-dashboard");
     }
 
-    let role: AppRole = user.user_metadata?.role || "user";
-
     // Dynamically elevate to "customer" UI role if they have active products
-    if (role === "user") {
+    if (role === "user" && !isSchoolEcosystemRoute) {
         const [accounts, loans] = await Promise.all([
             api.getUserAccounts(user.id).catch(() => []),
             api.getUserLoans(user.id).catch(() => [])
@@ -59,8 +68,10 @@ export default async function ClientLayout({ children }: { children: React.React
         }
     }
 
-    // Fetch dynamic Service Categories for the Sidebar
-    const serviceCategories = await api.getServiceCategories().catch(() => []);
+    // Fetch dynamic Service Categories for the Sidebar (skip on onboarding page)
+    const serviceCategories = isOnboardingPage
+        ? []
+        : await api.getServiceCategories().catch(() => []);
 
     const userName = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split("@")[0] || "User";
     const userEmail = user.email || "";
